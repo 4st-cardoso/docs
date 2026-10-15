@@ -42,6 +42,7 @@ Pedido (order)
 | `payments`       | array  | Sim  | Um ou mais pagamentos (veja abaixo)                              |
 | `items`          | array  | Sim  | Um ou mais itens (veja abaixo)                                   |
 | `fraud_analysis` | object | Não  | Pular a análise de fraude (veja abaixo)                          |
+| `external_reference` | string | Não | Identificador do pedido no seu sistema (máx. 191). Único por conta. Veja [Referência externa](#referência-externa-external_reference) |
 | `metadata`       | object | Não  | Dados livres da sua integração                                   |
 
 ### Campos do cliente
@@ -176,6 +177,7 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
   "items": [
     { "code": "SKU-1", "description": "Curso online", "quantity": 1, "amount": 10000 }
   ],
+  "external_reference": "pedido-1024",
   "metadata": { "pedido_loja": "1024" }
 }
 ```
@@ -184,6 +186,7 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
 {
   "id": "ord_7Hk2Pq9Xm4Ln8Rt3",
   "object": "order",
+  "external_reference": "pedido-1024",
   "status": "requires_capture",
   "currency": "brl",
   "amount": 10000,
@@ -222,6 +225,7 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
 {
   "id": "ord_Bv5Nc1Zs6Qw0Ey2U",
   "object": "order",
+  "external_reference": null,
   "status": "requires_action",
   "currency": "brl",
   "amount": 5000,
@@ -276,6 +280,31 @@ Envie dois itens em `payments`. O pedido é criado com dois pagamentos e fica em
 
 ---
 
+## Referência externa (`external_reference`)
+
+Envie `external_reference` para guardar no pedido o identificador que ele tem no seu sistema. O campo volta no objeto pedido, no objeto [cobrança](/pages/v2/cobrancas/reference) e em `order.external_reference` dos [eventos de cobrança](/pages/v2/webhooks/events/charge).
+
+- **Única por conta.** Uma referência que já está em outro pedido da conta, inclusive um pedido criado pela API v1, é recusada com `409` `external_reference_already_used` (`param`: `external_reference`). A recusa acontece antes de qualquer cobrança: nada é criado.
+- **Pedidos e assinaturas são separados.** A mesma referência pode ser usada uma vez em um pedido e uma vez em uma [assinatura](/pages/v2/assinaturas/reference) da mesma conta.
+- **Normalização.** Aceita até 191 caracteres. Espaços no início e no fim são removidos, e uma string vazia é tratada como se o campo não tivesse sido enviado (`null` na resposta).
+
+```json Resposta (HTTP 409)
+{
+  "error": {
+    "type": "invalid_request_error",
+    "code": "external_reference_already_used",
+    "message": "Esta referência externa já foi usada nesta conta.",
+    "param": "external_reference"
+  }
+}
+```
+
+<Warning>
+  A referência externa **não** substitui a [idempotência](/pages/v2/start/idempotencia-e-limites). O `409` não devolve o pedido que já usa a referência. Para repetir uma criação com segurança depois de uma falha de rede, envie o header `Idempotency-Key`.
+</Warning>
+
+---
+
 ## Captura
 
 Um pagamento com cartão pode ser só **autorizado** (o limite fica reservado) ou **capturado** (a venda é concluída).
@@ -314,6 +343,7 @@ Por isso, pedidos, pagamentos, cobranças e faturas respondem com o valor **cobr
 {
   "id": "ord_7Hk2Pq9Xm4Ln8Rt3",
   "object": "order",
+  "external_reference": null,
   "status": "requires_capture",
   "amount": 5432,
   "currency": "brl",
@@ -353,6 +383,7 @@ Por isso, pedidos, pagamentos, cobranças e faturas respondem com o valor **cobr
 |------------------|---------|------------------------------------------------------------------------|
 | `id`             | string  | Identificador do pedido                                                |
 | `object`         | string  | Sempre `order`                                                         |
+| `external_reference` | string \| null | Referência externa enviada na criação, ou `null`                 |
 | `status`         | string  | Status do pedido (veja abaixo)                                         |
 | `amount`            | integer | Valor total cobrado, em centavos de real (soma dos pagamentos)         |
 | `currency`          | string  | Sempre `brl`                                                           |
@@ -525,6 +556,7 @@ Veja todos os limites em [Idempotência e limites](/pages/v2/start/idempotencia-
 |                               | `403`  | `account_requests_blocked`, `item_purchases_blocked`, `customer_blocked` | Bloqueio de conta, item ou cliente |
 |                               | `429`  | `rate_limit_exceeded`                    | Muitas tentativas do mesmo comprador                          |
 |                               | `402`  | —                                        | Pagamento recusado (pedido com `failure_reason`)              |
+|                               | `409`  | `external_reference_already_used`        | A `external_reference` já está em outro pedido da conta (`param`: `external_reference`) |
 | `POST /v2/orders/{id}/capture`| `422`  | `order_not_capturable`                   | O pedido não está em `requires_capture`                       |
 |                               | `402`  | —                                        | Captura recusada (pedido com `failure_reason`)                |
 | `POST /v2/orders/{id}/cancel` | `422`  | `order_not_cancelable`                   | O pedido não está em `requires_capture` ou `requires_action`  |

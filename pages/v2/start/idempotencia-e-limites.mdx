@@ -32,6 +32,10 @@ Idempotency-Key: pedido-1024-tentativa-1
 | `409`  | `idempotency_key_in_use`   | `idempotency_error`     | A requisição original ainda está em andamento. Tente em instantes |
 | `422`  | `idempotency_key_conflict` | `idempotency_error`     | A chave já foi usada com um corpo diferente                  |
 
+<Note>
+  O `409` `external_reference_already_used` não é um erro de idempotência. Ele indica que a `external_reference` enviada já está em outro pedido ou assinatura da conta, e não devolve o recurso existente. Se a criação original deu certo, repetir a requisição com a mesma `Idempotency-Key` e o mesmo corpo devolve a resposta original, sem cair no `409`.
+</Note>
+
 ### Rotas que aceitam `Idempotency-Key`
 
 | Método | Rota                                        |

@@ -11,6 +11,10 @@ openapi: "POST /v1/charge"
   Clientes bloqueados por IP, e-mail, CPF ou BIN do cartão terão a cobrança rejeitada automaticamente.
 </Warning>
 
+<Note>
+  Envie `external_reference` para guardar o identificador do pedido no seu sistema. Ele é único por conta: uma referência já usada em outro pedido é recusada com **409** antes de qualquer cobrança. Veja [Referência externa](/pages/cobrancas/reference#referência-externa-external_reference).
+</Note>
+
 <Tip>
   Para cobrar um **cartão já salvo**, envie apenas `payment.card.card_token` (o token retornado ao salvar o cartão / no evento `card.token_created`) no lugar dos dados completos do cartão. Continue enviando `payment.card.installments`. O `card_token` só é aceito para cartões da **mesma conta** da cobrança.
 </Tip>

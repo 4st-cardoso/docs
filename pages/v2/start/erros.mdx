@@ -148,6 +148,7 @@ Estes erros trazem `customer_message` para exibir ao pagador.
 | `code`                   | Quando acontece                                                        |
 |--------------------------|------------------------------------------------------------------------|
 | `idempotency_key_in_use` | Uma requisição com a mesma `Idempotency-Key` ainda está em andamento   |
+| `external_reference_already_used` | A `external_reference` já está em outro pedido (`POST /v2/orders`) ou em outra assinatura (`POST /v2/subscriptions`) da conta. Tipo `invalid_request_error`, `param` `external_reference`. Nada é criado |
 
 ### `422` — Não processável
 

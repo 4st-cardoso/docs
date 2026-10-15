@@ -46,6 +46,7 @@ O intervalo total pode ter no máximo **365 dias**. Acima disso, a resposta é `
 | `interval`             | string  | Sim  | `day` ou `week`                                                           |
 | `interval_count`       | integer | Sim  | Quantidade de unidades por ciclo (mín. `1`)                               |
 | `code`                 | string  | Não  | Código definido por você (máx. 255)                                       |
+| `external_reference`   | string  | Não  | Identificador da assinatura no seu sistema (máx. 191). Único por conta. Veja abaixo |
 | `description`          | string  | Não  | Descrição da assinatura (máx. 255)                                        |
 | `currency`             | string  | Não  | `BRL` ou `USD` (padrão `BRL`). Moeda em que o preço da assinatura é acordado. Na resposta, vem em minúsculas |
 | `international`        | boolean | Não  | Restringe a escolha às adquirentes habilitadas para compra internacional (padrão `false`). Não tem relação com `currency` e não é devolvido na resposta |
@@ -55,6 +56,14 @@ O intervalo total pode ter no máximo **365 dias**. Acima disso, a resposta é `
 | `minimum_price`        | integer | Não  | Aceito e devolvido, mas **não é aplicado** na cobrança                    |
 | `statement_descriptor` | string  | Não  | Texto na fatura do cartão (máx. 50)                                       |
 | `metadata`             | object  | Não  | Dados livres para a sua integração                                        |
+
+### Referência externa (`external_reference`)
+
+- **Única por conta.** Uma referência que já está em outra assinatura da conta, inclusive uma criada pela API v1, é recusada com `409` `external_reference_already_used` (`param`: `external_reference`). A recusa acontece antes de qualquer cobrança: nada é criado.
+- **Pedidos e assinaturas são separados.** A mesma referência pode ser usada uma vez em uma assinatura e uma vez em um [pedido](/pages/v2/pedidos/reference#referência-externa-external_reference) da mesma conta.
+- **Normalização.** Espaços no início e no fim são removidos, e uma string vazia é tratada como se o campo não tivesse sido enviado (`null` na resposta).
+- **Não é idempotência.** O `409` não devolve a assinatura que já usa a referência. Para repetir uma criação com segurança, use o header [`Idempotency-Key`](/pages/v2/start/idempotencia-e-limites).
+- **Onde volta.** Em `external_reference` na assinatura e em `subscription_external_reference` em cada [fatura](/pages/v2/faturas/reference), inclusive em `latest_invoice` e nos eventos `invoice.*`. `code` e `external_reference` são campos diferentes: só o `external_reference` é verificado como único.
 
 ### Cliente (`customer`)
 
@@ -258,6 +267,7 @@ active ──(última fatura de max_invoices paga)──► completed
   "id": "sub_4Hn8Qw2Rt6Yp1Zx3",
   "object": "subscription",
   "code": "plano-anual-123",
+  "external_reference": "assinatura-2048",
   "status": "incomplete",
   "currency": "brl",
   "description": "Plano de teste",
@@ -294,6 +304,7 @@ active ──(última fatura de max_invoices paga)──► completed
     "id": "ord_7Hk2Pq9Xm4Ln8Rt3",
     "object": "invoice",
     "subscription": "sub_4Hn8Qw2Rt6Yp1Zx3",
+    "subscription_external_reference": "assinatura-2048",
     "number": 1,
     "status": "processing",
     "currency": "brl",
@@ -354,6 +365,7 @@ active ──(última fatura de max_invoices paga)──► completed
 | `id`                   | string  | Identificador da assinatura (`sub_...`)                                          |
 | `object`               | string  | Sempre `subscription`                                                            |
 | `code`                 | string  | O código que você enviou                                                         |
+| `external_reference`   | string \| null | A referência externa que você enviou, ou `null`                          |
 | `status`               | string  | Veja [Status da assinatura](#status-da-assinatura)                               |
 | `currency`             | string  | Moeda em que o preço foi acordado, em minúsculas (`brl`, `usd`). **Não** é convertida para real |
 | `interval`             | string  | `day` ou `week`                                                                  |
@@ -397,6 +409,7 @@ Assinaturas criadas pela v2 enviam os eventos no formato v2. Assinaturas criadas
 | `402`  | —                                | A primeira fatura foi recusada. A resposta traz a assinatura em `incomplete_expired` |
 | `403`  | `customer_blocked`               | O comprador ou o cartão está bloqueado                            |
 | `404`  | `resource_missing`               | Assinatura ou item inexistente, ou de outra conta                 |
+| `409`  | `external_reference_already_used` | A `external_reference` já está em outra assinatura da conta (`param`: `external_reference`) |
 | `422`  | `validation_error`               | Campo inválido (veja `param`)                                     |
 | `422`  | `card_token_invalid`             | O `card.token` não pertence à conta                               |
 | `422`  | `fraud_bypass_not_allowed`       | A conta não pode pular a análise de fraude                        |

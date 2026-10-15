@@ -152,6 +152,8 @@ paths:
 
         - **400** — Fraude detectada ou erro no processamento do gateway
 
+        - **409** — A `external_reference` já está em outro pedido da conta (nada é criado)
+
         - **422** — Erro de validação dos dados enviados
       operationId: createCharge
       security:
@@ -326,6 +328,19 @@ paths:
                 codigoretorno: 400
                 id: "00000000-0000-0000-0000-000000000000"
                 data: []
+        '409':
+          description: A `external_reference` já está em outro pedido da conta. Nada é criado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Esta referência externa já foi usada nesta conta."
+                erro: true
+                mensagenserro:
+                  - "Esta referência externa já foi usada nesta conta."
+                codigoretorno: 409
+                data: []
         '401':
           $ref: '#/components/responses/Unauthorized'
         '422':
@@ -374,6 +389,14 @@ paths:
           schema:
             type: string
             example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        - name: external_reference
+          in: query
+          required: false
+          description: Filtra pela referência externa do pedido (comparação exata, sem os espaços das pontas)
+          schema:
+            type: string
+            maxLength: 191
+            example: "pedido-1024"
         - name: with_trashed
           in: query
           required: false
@@ -1191,6 +1214,8 @@ paths:
         O campo `subscription.interval` define o ciclo em dias (ex: 30 para mensal).
         Requer o header `account` com o código da conta.
         Passa por validações de fraude, bloqueio de clientes e rate limiting.
+        O `external_reference` (na raiz do corpo) é único por conta: uma referência já usada em outra
+        assinatura retorna 409 antes de qualquer cobrança.
       operationId: createSubscription
       security:
         - bearerAuth: []
@@ -1204,6 +1229,7 @@ paths:
               $ref: '#/components/schemas/StoreSubscriptionRequest'
             example:
               international: false
+              external_reference: "assinatura-2048"
               client:
                 client_ip: "192.168.1.100"
                 name: "Carlos Ferreira"
@@ -1260,6 +1286,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SubscriptionResponse'
+        '409':
+          description: A `external_reference` já está em outra assinatura da conta. Nada é criado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Esta referência externa já foi usada nesta conta."
+                erro: true
+                mensagenserro:
+                  - "Esta referência externa já foi usada nesta conta."
+                codigoretorno: 409
+                data: []
         '422':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -1594,6 +1633,7 @@ paths:
               example:
                 data:
                   - subscription_code: "sub_abc123"
+                    subscription_external_reference: "assinatura-2048"
                     code: "ord_xyz456"
                     status: "Paid"
                     amount: 9990
@@ -2644,6 +2684,7 @@ paths:
                       description: Camiseta Premium
                       quantity: 1
                       amount: 10000
+                  external_reference: pedido-1024
                   metadata:
                     pedido_loja: "1024"
               pix:
@@ -2856,7 +2897,30 @@ paths:
         '403':
           $ref: '#/components/responses/V2PurchaseBlocked'
         '409':
-          $ref: '#/components/responses/V2IdempotencyInUse'
+          description: Referência externa já usada ou Idempotency-Key em andamento
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+              examples:
+                external_reference_already_used:
+                  summary: Referência externa já usada
+                  description: >
+                    A `external_reference` já está em outro pedido da conta. A recusa acontece antes de qualquer
+                    cobrança e nada é criado. Não é idempotência: a resposta não traz o recurso existente.
+                  value:
+                    error:
+                      type: invalid_request_error
+                      code: external_reference_already_used
+                      message: Esta referência externa já foi usada nesta conta.
+                      param: external_reference
+                idempotency_key_in_use:
+                  summary: Idempotency-Key em andamento
+                  value:
+                    error:
+                      type: idempotency_error
+                      code: idempotency_key_in_use
+                      message: Uma requisição com esta Idempotency-Key ainda está em processamento. Tente novamente em instantes.
         '422':
           description: Dados inválidos ou composição de pagamento não aceita
           content:
@@ -3828,7 +3892,30 @@ paths:
         '403':
           $ref: '#/components/responses/V2PurchaseBlocked'
         '409':
-          $ref: '#/components/responses/V2IdempotencyInUse'
+          description: Referência externa já usada ou Idempotency-Key em andamento
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+              examples:
+                external_reference_already_used:
+                  summary: Referência externa já usada
+                  description: >
+                    A `external_reference` já está em outra assinatura da conta. A recusa acontece antes de qualquer
+                    cobrança e nada é criado. Não é idempotência: a resposta não traz o recurso existente.
+                  value:
+                    error:
+                      type: invalid_request_error
+                      code: external_reference_already_used
+                      message: Esta referência externa já foi usada nesta conta.
+                      param: external_reference
+                idempotency_key_in_use:
+                  summary: Idempotency-Key em andamento
+                  value:
+                    error:
+                      type: idempotency_error
+                      code: idempotency_key_in_use
+                      message: Uma requisição com esta Idempotency-Key ainda está em processamento. Tente novamente em instantes.
         '422':
           description: Dados inválidos ou configuração não aceita
           content:
@@ -5519,6 +5606,13 @@ components:
             $ref: '#/components/schemas/V2OrderItem'
         fraud_analysis:
           $ref: '#/components/schemas/V2FraudAnalysis'
+        external_reference:
+          type: string
+          nullable: true
+          maxLength: 191
+          description: >
+            Identificador do pedido no seu sistema (opcional, máx. 191). Único por conta: uma referência já usada em outro pedido da conta (inclusive da v1) retorna 409 antes de qualquer cobrança. Pedidos e assinaturas têm espaços separados. Espaços nas pontas são removidos e string vazia equivale a não enviar.
+          example: pedido-1024
         metadata:
           type: object
           nullable: true
@@ -5691,6 +5785,11 @@ components:
         object:
           type: string
           enum: [order]
+        external_reference:
+          type: string
+          nullable: true
+          description: Referência externa enviada na criação, ou `null`
+          example: pedido-1024
         status:
           type: string
           enum: [processing, requires_capture, requires_action, paid, failed, canceled, refunded, partially_refunded, chargeback]
@@ -5732,6 +5831,13 @@ components:
         object:
           type: string
           enum: [charge]
+        external_reference:
+          type: string
+          nullable: true
+          description: >
+            Referência externa do pedido da cobrança. `null` quando o pedido não tem referência e em cobranças
+            de faturas de assinatura
+          example: pedido-1024
         amount:
           type: integer
           description: Valor cobrado, em centavos de real
@@ -6015,6 +6121,13 @@ components:
           nullable: true
           description: Código da assinatura na sua integração
           example: plano-anual-123
+        external_reference:
+          type: string
+          nullable: true
+          maxLength: 191
+          description: >
+            Identificador da assinatura no seu sistema (opcional, máx. 191). Único por conta: uma referência já usada em outra assinatura da conta (inclusive da v1) retorna 409 antes de qualquer cobrança. Pedidos e assinaturas têm espaços separados. Espaços nas pontas são removidos e string vazia equivale a não enviar. Diferente de `code`, que não é verificado como único.
+          example: assinatura-2048
         description:
           type: string
           maxLength: 255
@@ -6186,6 +6299,11 @@ components:
           type: string
           nullable: true
           example: plano-anual-123
+        external_reference:
+          type: string
+          nullable: true
+          description: Referência externa enviada na criação, ou `null`
+          example: assinatura-2048
         status:
           type: string
           enum: [incomplete, incomplete_expired, scheduled, active, past_due, suspended, canceled, completed]
@@ -6301,6 +6419,11 @@ components:
         subscription:
           type: string
           example: sub_4Hn8Qw2Rt6Yp1Zx3
+        subscription_external_reference:
+          type: string
+          nullable: true
+          description: Referência externa da assinatura, enviada na criação, ou `null`
+          example: assinatura-2048
         number:
           type: integer
           description: Número da fatura na assinatura
@@ -7447,6 +7570,13 @@ components:
           nullable: true
           description: Indica se é uma transação internacional (opcional, padrão false)
           example: false
+        external_reference:
+          type: string
+          nullable: true
+          maxLength: 191
+          description: >
+            Identificador do pedido no seu sistema (opcional, máx. 191). Único por conta: uma referência já usada em outro pedido da conta retorna 409 antes de qualquer cobrança. Pedidos e assinaturas têm espaços separados. Espaços nas pontas são removidos e string vazia equivale a não enviar.
+          example: "pedido-1024"
         client:
           $ref: '#/components/schemas/ClientData'
         payment:
@@ -7615,6 +7745,13 @@ components:
           nullable: true
           description: Indica se é uma transação internacional (opcional)
           example: false
+        external_reference:
+          type: string
+          nullable: true
+          maxLength: 191
+          description: >
+            Identificador da assinatura no seu sistema (opcional, máx. 191). Único por conta: uma referência já usada em outra assinatura da conta retorna 409 antes de qualquer cobrança. Pedidos e assinaturas têm espaços separados. Espaços nas pontas são removidos e string vazia equivale a não enviar. Vai na raiz do corpo, fora de `subscription`.
+          example: "assinatura-2048"
         client:
           $ref: '#/components/schemas/ClientDataWithIp'
         subscription:
@@ -7952,6 +8089,11 @@ components:
           type: string
           description: Código da compra (purchase code)
           example: "pur_abc123xyz"
+        subscription_external_reference:
+          type: string
+          nullable: true
+          description: Referência externa da assinatura, quando a cobrança é de uma fatura. `null` em pedidos avulsos
+          example: null
         value:
           type: number
           format: float
@@ -8061,6 +8203,11 @@ components:
           type: string
           description: Código do pedido
           example: "ord_abc123xyz"
+        external_reference:
+          type: string
+          nullable: true
+          description: Referência externa enviada na criação do pedido
+          example: "pedido-1024"
         status:
           type: string
           description: Status do pedido
@@ -8396,6 +8543,16 @@ components:
           type: string
           description: Código da compra (purchase code)
           example: "pur_abc123xyz"
+        external_reference:
+          type: string
+          nullable: true
+          description: Referência externa do pedido
+          example: "pedido-1024"
+        subscription_external_reference:
+          type: string
+          nullable: true
+          description: Referência externa da assinatura. `null` em pedidos avulsos
+          example: null
 
     PaginatedChargesResponse:
       type: object
@@ -8696,6 +8853,11 @@ components:
           type: string
           description: Código da assinatura
           example: "sub_abc123"
+        subscription_external_reference:
+          type: string
+          nullable: true
+          description: Referência externa da assinatura, enviada na criação
+          example: "assinatura-2048"
         code:
           type: string
           description: Código do pedido (fatura)

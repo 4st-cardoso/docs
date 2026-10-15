@@ -15,6 +15,8 @@ Disparado quando uma cobrança é cancelada manualmente ou pelo sistema.
   "webhook_version": "v1",
   "data": {
     "code": "chg_abc123xyz",
+    "external_reference": "pedido-1024",
+    "subscription_external_reference": null,
     "status": "Canceled",
     "value": 297.00,
     "payment_type": "PIX",
@@ -27,6 +29,8 @@ Disparado quando uma cobrança é cancelada manualmente ou pelo sistema.
 | Campo          | Tipo    | Descrição                             |
 |----------------|---------|---------------------------------------|
 | `code`         | string  | Código único da cobrança              |
+| `external_reference` | string \| null | Referência externa do pedido, enviada na criação |
+| `subscription_external_reference` | string \| null | Referência externa da assinatura, quando a cobrança é de uma fatura. `null` em pedidos avulsos |
 | `status`       | string  | Sempre `Canceled`                     |
 | `value`        | decimal | Valor da cobrança em reais            |
 | `payment_type` | string  | Método de pagamento (`PIX`, `CreditCard`, `Boleto`) |
@@ -46,6 +50,8 @@ Disparado quando uma cobrança PIX expira sem que o pagamento tenha sido realiza
   "webhook_version": "v1",
   "data": {
     "code": "chg_xyz789abc",
+    "external_reference": null,
+    "subscription_external_reference": null,
     "status": "Expired",
     "value": 150.00,
     "payment_type": "PIX",
@@ -58,6 +64,8 @@ Disparado quando uma cobrança PIX expira sem que o pagamento tenha sido realiza
 | Campo          | Tipo    | Descrição                            |
 |----------------|---------|--------------------------------------|
 | `code`         | string  | Código único da cobrança             |
+| `external_reference` | string \| null | Referência externa do pedido, enviada na criação |
+| `subscription_external_reference` | string \| null | Referência externa da assinatura, quando a cobrança é de uma fatura. `null` em pedidos avulsos |
 | `status`       | string  | Sempre `Expired`                     |
 | `value`        | decimal | Valor da cobrança em reais           |
 | `payment_type` | string  | Sempre `PIX` para expiração          |

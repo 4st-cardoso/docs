@@ -6,3 +6,7 @@ openapi: "GET /v1/charge"
 <Note>
   Requer o header `account` com o código da conta. Retorna lista paginada das cobranças no formato padrão do paginador Laravel (diferente do envelope `APIReturnUtil` das demais rotas).
 </Note>
+
+<Tip>
+  Para encontrar o pedido de uma referência do seu sistema, filtre por `external_reference`. A comparação é exata, depois de remover os espaços do início e do fim. Cada linha traz `external_reference` (do pedido) e `subscription_external_reference` (da assinatura, `null` em pedidos avulsos).
+</Tip>

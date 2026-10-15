@@ -87,6 +87,32 @@ POST /v1/charge → HTTP 201
 
 ---
 
+## Referência externa (`external_reference`)
+
+Envie `external_reference` na raiz do corpo para guardar no pedido o identificador que ele tem no seu sistema. O campo é opcional, aceita até 191 caracteres e volta em `data.orders[].external_reference`, nos [webhooks de pedido](/pages/webhooks/events/order) e [de cobrança](/pages/webhooks/events/charge) e como filtro em [Listar cobranças](/pages/cobrancas/list).
+
+- **Única por conta.** Uma referência que já está em outro pedido avulso da conta, inclusive um pedido criado pela API v2, é recusada com **409**. A recusa acontece antes de qualquer cobrança: nada é criado.
+- **Pedidos e assinaturas são separados.** A mesma referência pode ser usada uma vez em um pedido avulso e uma vez em uma [assinatura](/pages/assinaturas/reference) da mesma conta.
+- **Normalização.** Espaços no início e no fim são removidos. Uma string vazia é tratada como se o campo não tivesse sido enviado.
+
+```json Resposta (HTTP 409)
+{
+  "mensagem": "Esta referência externa já foi usada nesta conta.",
+  "erro": true,
+  "mensagenserro": ["Esta referência externa já foi usada nesta conta."],
+  "codigoretorno": 409,
+  "data": []
+}
+```
+
+<Warning>
+  A referência externa **não** é um mecanismo de idempotência: o `409` não devolve o pedido que já usa a referência. Para encontrá-lo, use [Listar cobranças](/pages/cobrancas/list) com o filtro `external_reference`.
+</Warning>
+
+Na raiz de `data`, o campo `subscription_external_reference` traz a referência externa da assinatura quando a cobrança é de uma fatura de assinatura. Em cobranças avulsas, ele vem `null`.
+
+---
+
 ## Campos do pagamento
 
 | Campo                          | Tipo    | Req.        | Descrição                                                        |
@@ -145,6 +171,7 @@ O `card_token` é o token retornado ao salvar o cartão (campo `card_token`, tam
 
 ```json Request
 {
+  "external_reference": "pedido-1024",
   "client": {
     "name": "Maria Santos",
     "email": "maria@exemplo.com.br",
@@ -170,11 +197,13 @@ O `card_token` é o token retornado ao salvar o cartão (campo `card_token`, tam
   "data": {
     "charge_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
     "code": "pur_abc123xyz",
+    "subscription_external_reference": null,
     "status": "Pending",
     "value": 297.00,
     "orders": [
       {
         "code": "ord_abc123xyz",
+        "external_reference": "pedido-1024",
         "status": "Pending",
         "charges": [
           {

@@ -19,6 +19,7 @@ Disparado quando uma nova fatura de assinatura é gerada. Ocorre automaticamente
     "value": 99.90,
     "payment_type": "CreditCard",
     "subscription_code": "sub_abc123xyz",
+    "subscription_external_reference": "assinatura-2048",
     "due_date": "2026-06-01T00:00:00.000000Z",
     "created_at": "2026-05-27T00:00:00.000000Z"
   }
@@ -32,6 +33,7 @@ Disparado quando uma nova fatura de assinatura é gerada. Ocorre automaticamente
 | `value`             | decimal | Valor da fatura em reais                     |
 | `payment_type`      | string  | Método de pagamento da assinatura            |
 | `subscription_code` | string  | Código da assinatura relacionada             |
+| `subscription_external_reference` | string \| null | Referência externa da assinatura, enviada na criação |
 | `due_date`          | string  | Data de vencimento da fatura (ISO 8601)      |
 | `created_at`        | string  | Data de geração da fatura (ISO 8601)         |
 
@@ -52,6 +54,7 @@ Disparado quando a tentativa de cobrança de uma fatura de assinatura falha — 
     "value": 99.90,
     "payment_type": "CreditCard",
     "subscription_code": "sub_abc123xyz",
+    "subscription_external_reference": "assinatura-2048",
     "failure_reason": "card_declined",
     "failed_at": "2026-05-27T10:00:00.000000Z"
   }
@@ -65,6 +68,7 @@ Disparado quando a tentativa de cobrança de uma fatura de assinatura falha — 
 | `value`             | decimal | Valor da fatura em reais                    |
 | `payment_type`      | string  | Método de pagamento da assinatura           |
 | `subscription_code` | string  | Código da assinatura relacionada            |
+| `subscription_external_reference` | string \| null | Referência externa da assinatura, enviada na criação |
 | `failure_reason`    | string  | Motivo da falha retornado pelo gateway      |
 | `failed_at`         | string  | Data/hora da falha (ISO 8601)               |
 

@@ -15,6 +15,7 @@ Disparado quando uma assinatura é cancelada — manualmente pelo integrador ou 
   "webhook_version": "v1",
   "data": {
     "code": "sub_abc123xyz",
+    "external_reference": "assinatura-2048",
     "status": "RecurringCanceled",
     "value": 99.90,
     "payment_type": "CreditCard",
@@ -27,6 +28,7 @@ Disparado quando uma assinatura é cancelada — manualmente pelo integrador ou 
 | Campo            | Tipo    | Descrição                                          |
 |------------------|---------|----------------------------------------------------|
 | `code`           | string  | Código único da assinatura                         |
+| `external_reference` | string \| null | Referência externa enviada na criação da assinatura |
 | `status`         | string  | Sempre `RecurringCanceled`                         |
 | `value`          | decimal | Valor por ciclo em reais                           |
 | `payment_type`   | string  | Método de pagamento da assinatura                  |
@@ -46,6 +48,7 @@ Disparado quando uma assinatura entra em atraso — ou seja, uma fatura não foi
   "webhook_version": "v1",
   "data": {
     "code": "sub_xyz789abc",
+    "external_reference": null,
     "status": "RecurringOverdue",
     "value": 149.90,
     "payment_type": "CreditCard",
@@ -58,6 +61,7 @@ Disparado quando uma assinatura entra em atraso — ou seja, uma fatura não foi
 | Campo                  | Tipo    | Descrição                                         |
 |------------------------|---------|---------------------------------------------------|
 | `code`                 | string  | Código único da assinatura                        |
+| `external_reference` | string \| null | Referência externa enviada na criação da assinatura |
 | `status`               | string  | Sempre `RecurringOverdue`                         |
 | `value`                | decimal | Valor por ciclo em reais                          |
 | `payment_type`         | string  | Método de pagamento da assinatura                 |
@@ -77,6 +81,7 @@ Disparado quando uma assinatura que estava em atraso é regularizada — após o
   "webhook_version": "v1",
   "data": {
     "code": "sub_xyz789abc",
+    "external_reference": null,
     "status": "Recurring",
     "value": 149.90,
     "payment_type": "CreditCard",
@@ -89,6 +94,7 @@ Disparado quando uma assinatura que estava em atraso é regularizada — após o
 | Campo               | Tipo    | Descrição                                        |
 |---------------------|---------|--------------------------------------------------|
 | `code`              | string  | Código único da assinatura                       |
+| `external_reference` | string \| null | Referência externa enviada na criação da assinatura |
 | `status`            | string  | Sempre `Recurring`                               |
 | `value`             | decimal | Valor por ciclo em reais                         |
 | `payment_type`      | string  | Método de pagamento da assinatura                |

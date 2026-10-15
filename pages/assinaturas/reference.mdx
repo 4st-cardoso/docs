@@ -23,6 +23,7 @@ As **Assinaturas** permitem criar cobranças recorrentes automáticas para seus 
 
 | Campo                        | Tipo    | Req. | Descrição                                              |
 |------------------------------|---------|------|--------------------------------------------------------|
+| `external_reference`         | string  | Não  | Identificador da assinatura no seu sistema, na raiz do corpo (máx. 191). Único por conta. Veja abaixo |
 | `subscription.interval`      | integer | Sim  | Ciclo de cobrança em dias (1–365)                      |
 | `subscription.code`          | string  | Não  | Código identificador (definido pelo integrador)        |
 | `subscription.description`   | string  | Não  | Descrição da assinatura                                |
@@ -35,6 +36,41 @@ As **Assinaturas** permitem criar cobranças recorrentes automáticas para seus 
 | `subscription.discounts`     | object  | Não  | Desconto por ciclos (percentage ou flat)               |
 | `subscription.increments`    | object  | Não  | Acréscimo por ciclos (percentage ou flat)              |
 | `subscription.metadata`      | object  | Não  | Metadados em formato livre                             |
+
+---
+
+## Referência externa (`external_reference`)
+
+O `external_reference` vai na **raiz** do corpo, fora de `subscription`, e guarda o identificador da assinatura no seu sistema.
+
+- **Única por conta.** Uma referência que já está em outra assinatura da conta, inclusive uma criada pela API v2, é recusada com **409**. A recusa acontece antes de qualquer cobrança: nada é criado.
+- **Pedidos e assinaturas são separados.** A mesma referência pode ser usada uma vez em uma assinatura e uma vez em um [pedido avulso](/pages/cobrancas/reference#referência-externa-external_reference) da mesma conta.
+- **Normalização.** Espaços no início e no fim são removidos. Uma string vazia é tratada como se o campo não tivesse sido enviado.
+- **Não é idempotência.** O `409` não devolve a assinatura que já usa a referência.
+
+```json Resposta (HTTP 409)
+{
+  "mensagem": "Esta referência externa já foi usada nesta conta.",
+  "erro": true,
+  "mensagenserro": ["Esta referência externa já foi usada nesta conta."],
+  "codigoretorno": 409,
+  "data": []
+}
+```
+
+A referência volta com nomes diferentes, conforme o lugar:
+
+| Onde                                                                 | Campo                              |
+|----------------------------------------------------------------------|------------------------------------|
+| Resposta da criação quando a primeira fatura é cobrada na hora (sem `subscription.start_date`) | `data.subscription_external_reference` |
+| Resposta da criação com `subscription.start_date` (nada é cobrado agora) | `data.external_reference`          |
+| Eventos `subscription.*`                                             | `data.external_reference`          |
+| Eventos `invoice.*` e [Listar faturas](/pages/assinaturas/invoices)  | `subscription_external_reference`  |
+| Eventos `charge.*` e consulta da cobrança de uma fatura              | `subscription_external_reference`  |
+
+<Note>
+  `subscription.code` e `external_reference` são campos diferentes. Só o `external_reference` é verificado como único na conta.
+</Note>
 
 ---
 
@@ -77,6 +113,7 @@ As **Assinaturas** permitem criar cobranças recorrentes automáticas para seus 
 
 ```json Criar assinatura mensal com cartão
 {
+  "external_reference": "assinatura-2048",
   "client": {
     "name": "Carlos Ferreira",
     "email": "carlos@exemplo.com.br",

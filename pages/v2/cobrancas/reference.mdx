@@ -23,6 +23,7 @@ Use as rotas de cobrança para saber quanto foi pago e estornado, e para estorna
 {
   "id": "cha_8Kq2Lm9XvB3nT7pZ",
   "object": "charge",
+  "external_reference": "pedido-1024",
   "amount": 10000,
   "currency": "brl",
   "original_amount": 10000,
@@ -52,6 +53,7 @@ Use as rotas de cobrança para saber quanto foi pago e estornado, e para estorna
 |-------------------------------|---------|--------------------------------------------------------------------|
 | `id`                          | string  | Identificador da cobrança                                          |
 | `object`                      | string  | Sempre `charge`                                                    |
+| `external_reference`          | string \| null | Referência externa do pedido da cobrança. `null` quando o pedido não tem referência e em cobranças de faturas de assinatura |
 | `amount`                      | integer | Valor da cobrança, em centavos de real                             |
 | `currency`                    | string  | Sempre `brl`                                                       |
 | `original_amount`             | integer | Valor na moeda enviada, em centavos. Igual a `amount` em BRL       |
@@ -130,6 +132,7 @@ Depois de um estorno parcial de R$ 30,00 em uma cobrança de R$ 100,00, a cobran
 {
   "id": "cha_8Kq2Lm9XvB3nT7pZ",
   "object": "charge",
+  "external_reference": "pedido-1024",
   "status": "partially_refunded",
   "amount": 10000,
   "amount_refunded": 3000,

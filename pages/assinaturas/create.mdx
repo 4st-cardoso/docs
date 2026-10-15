@@ -6,3 +6,7 @@ openapi: "POST /v1/subscriptions"
 <Note>
   Requer o header `account`. Passa por validações de fraude e bloqueio de clientes.
 </Note>
+
+<Note>
+  Envie `external_reference` na raiz do corpo para guardar o identificador da assinatura no seu sistema. Ele é único por conta: uma referência já usada em outra assinatura é recusada com **409** antes de qualquer cobrança. Veja [Referência externa](/pages/assinaturas/reference#referência-externa-external_reference).
+</Note>

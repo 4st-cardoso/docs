@@ -15,6 +15,7 @@ Disparado quando um pedido falha no processamento pelo gateway de pagamento.
   "webhook_version": "v1",
   "data": {
     "code": "ord_abc123xyz",
+    "external_reference": "pedido-1024",
     "status": "Failed",
     "value": 350.00,
     "payment_type": "CreditCard",
@@ -27,6 +28,7 @@ Disparado quando um pedido falha no processamento pelo gateway de pagamento.
 | Campo            | Tipo    | Descrição                                         |
 |------------------|---------|---------------------------------------------------|
 | `code`           | string  | Código único do pedido                            |
+| `external_reference` | string \| null | Referência externa enviada na criação do pedido |
 | `status`         | string  | Sempre `Failed`                                   |
 | `value`          | decimal | Valor do pedido em reais                          |
 | `payment_type`   | string  | Método de pagamento utilizado                     |
@@ -46,6 +48,7 @@ Disparado quando um pedido não pôde ser encaminhado para processamento — nor
   "webhook_version": "v1",
   "data": {
     "code": "ord_xyz789abc",
+    "external_reference": null,
     "status": "Unprocessed",
     "value": 99.90,
     "payment_type": "CreditCard",
@@ -57,6 +60,7 @@ Disparado quando um pedido não pôde ser encaminhado para processamento — nor
 | Campo          | Tipo    | Descrição                           |
 |----------------|---------|-------------------------------------|
 | `code`         | string  | Código único do pedido              |
+| `external_reference` | string \| null | Referência externa enviada na criação do pedido |
 | `status`       | string  | Sempre `Unprocessed`                |
 | `value`        | decimal | Valor do pedido em reais            |
 | `payment_type` | string  | Método de pagamento solicitado      |
@@ -75,6 +79,7 @@ Disparado quando um pedido requer confirmação adicional do pagador — geralme
   "webhook_version": "v1",
   "data": {
     "code": "ord_challenged123",
+    "external_reference": "pedido-1025",
     "status": "Challenged",
     "value": 500.00,
     "payment_type": "CreditCard",
@@ -87,6 +92,7 @@ Disparado quando um pedido requer confirmação adicional do pagador — geralme
 | Campo                  | Tipo    | Descrição                                    |
 |------------------------|---------|----------------------------------------------|
 | `code`                 | string  | Código único do pedido                       |
+| `external_reference` | string \| null | Referência externa enviada na criação do pedido |
 | `status`               | string  | Sempre `Challenged`                          |
 | `value`                | decimal | Valor do pedido em reais                     |
 | `payment_type`         | string  | Método de pagamento                          |

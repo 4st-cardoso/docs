@@ -49,6 +49,7 @@ Para listar as faturas de uma assinatura, use [`GET /v2/subscriptions/{id}/invoi
 | `id`             | string  | Identificador da fatura (`ord_` seguido de 16 caracteres)                                                |
 | `object`         | string  | Sempre `invoice`                                                                   |
 | `subscription`   | string  | `id` da assinatura (`sub_...`)                                                     |
+| `subscription_external_reference` | string \| null | Referência externa da assinatura, enviada na criação, ou `null` |
 | `number`         | integer | Número sequencial da fatura na assinatura. A primeira é `1`                        |
 | `status`         | string  | Veja [Status da fatura](#status-da-fatura)                                         |
 | `amount`            | integer | Valor cobrado, em centavos de real, **com** descontos e acréscimos aplicados    |
@@ -133,6 +134,7 @@ Quando a cobrança é PIX e ainda não foi paga:
   "id": "ord_7Hk2Pq9Xm4Ln8Rt3",
   "object": "invoice",
   "subscription": "sub_4Hn8Qw2Rt6Yp1Zx3",
+  "subscription_external_reference": "assinatura-2048",
   "number": 1,
   "status": "paid",
   "currency": "brl",
