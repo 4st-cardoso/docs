@@ -16,7 +16,7 @@ openapi: "POST /v2/charges/{id}/refund"
 </Note>
 
 <Info>
-  Depois de um estorno parcial confirmado, a cobrança fica `partially_refunded`, e `amount_refunded` e `amount_refundable` mostram o valor estornado e o saldo restante.
+  Depois de um estorno parcial confirmado, a cobrança fica `partially_refunded`, e `amount_refunded` e `amount_refundable` mostram o valor estornado e o saldo restante. O pedido ou a fatura continua `paid` e só passa a `refunded` quando é estornado por completo.
 </Info>
 
 <Tip>

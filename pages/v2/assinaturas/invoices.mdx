@@ -14,3 +14,7 @@ openapi: "GET /v2/subscriptions/{id}/invoices"
 <Note>
   O filtro `status` aceita `paid`, `failed`, `pending`, `canceled`, `refunded`, `partially_refunded` e `chargeback`. O valor `pending` reúne as faturas em andamento, exibidas como `processing` ou `requires_action`.
 </Note>
+
+<Warning>
+  Uma fatura estornada parcialmente é exibida com `status: "paid"` e aparece **nos dois** filtros: `status=paid` e `status=partially_refunded`. O filtro `partially_refunded` traz as faturas com alguma cobrança estornada parcialmente, além das faturas antigas que já tinham esse status. Se você combina os resultados dos dois filtros, remova as faturas repetidas pelo `id`.
+</Warning>

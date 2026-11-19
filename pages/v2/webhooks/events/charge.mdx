@@ -27,6 +27,10 @@ Os eventos de cobrança são enviados no formato v2 para as cobranças de pedido
   `charge.challenged` não existe no formato v2. Ele é entregue no formato v1, mesmo para cobranças de recursos criados pela v2.
 </Info>
 
+<Note>
+  Se o PIX de um pedido for pago depois que o pedido foi cancelado ou falhou, o valor é devolvido automaticamente ao comprador e **nenhum** `charge.paid` é enviado para esse pagamento.
+</Note>
+
 ---
 
 ## Payload
@@ -104,7 +108,7 @@ Diferente dos demais eventos, o `data` dos eventos de cobrança **não** é o ob
 | `transaction.acquirer_message` | string \| null | Mensagem retornada pela adquirente, quando houver                         |
 
 <Warning>
-  O vocabulário do webhook de cobrança é diferente do da API: aqui o método é `credit_card` (na API, `card`) e o estorno parcial é `partial_refunded` (na API, `partially_refunded`).
+  O vocabulário do webhook de cobrança é diferente do da API: aqui o método é `credit_card` (na API, `card`). O evento de estorno parcial se chama `charge.partial_refunded`, mas o `data.status` dele é `partially_refunded`, igual ao da API.
 </Warning>
 
 <Warning>
@@ -126,5 +130,6 @@ Diferente dos demais eventos, o `data` dos eventos de cobrança **não** é o ob
 | `canceled`         | Cancelada                             |
 | `voided`           | Autorização desfeita                  |
 | `refunded`         | Totalmente estornada                  |
-| `partial_refunded` | Parcialmente estornada                |
+| `refund_processing`  | Estorno solicitado, aguardando a confirmação da adquirente |
+| `partially_refunded` | Parcialmente estornada                |
 | `chargeback`       | Chargeback                            |

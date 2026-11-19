@@ -574,9 +574,11 @@ paths:
       tags: [Cobranças]
       summary: Estornar cobrança
       description: >
-        Realiza o estorno (reembolso) de uma cobrança aprovada.
-        O campo `value` no body é opcional; se não informado, o estorno é total.
-        O valor deve ser enviado em **centavos**.
+        Estorna uma cobrança com status `Paid` ou `PartiallyRefunded`, total ou parcialmente.
+        O campo `value` no body é opcional; se não informado, estorna todo o saldo restante.
+        `value` precisa ser um inteiro positivo em **centavos** (uma string só com dígitos também é aceita).
+        Um estorno parcial precisa ser de pelo menos 100 centavos, só um estorno por vez pode estar em
+        processamento, e a adquirente da cobrança precisa suportar a operação. Os erros respondem 400.
       operationId: refundCharge
       security:
         - bearerAuth: []
@@ -598,10 +600,11 @@ paths:
               properties:
                 value:
                   type: integer
+                  minimum: 1
                   description: >
-                    Valor a ser estornado em centavos (opcional).
-                    Se omitido, o estorno é total.
-                    Ex: para estornar R$ 50,00, envie 5000.
+                    Valor a ser estornado, em centavos, como inteiro positivo (opcional). Se omitido, estorna todo
+                    o saldo restante. Ex: para estornar R$ 50,00, envie 5000. `"10.50"`, `10.5`, `0` e valores
+                    negativos são recusados com 400.
                   example: 5000
             example:
               value: 5000
@@ -620,29 +623,77 @@ paths:
                 id: "00000000-0000-0000-0000-000000000000"
                 data: []
         '400':
-          description: Erro no estorno (cobrança já estornada ou valor excede o disponível)
+          description: Estorno recusado
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               examples:
+                valor_invalido:
+                  summary: "`value` não é um inteiro positivo em centavos"
+                  value:
+                    mensagem: "O valor do estorno deve ser um número inteiro positivo, em centavos."
+                    erro: true
+                    mensagenserro:
+                      - "O valor do estorno deve ser um número inteiro positivo, em centavos."
+                    codigoretorno: 400
+                    data: []
+                nao_estornavel:
+                  summary: A cobrança não está paga
+                  value:
+                    mensagem: "Somente uma cobrança paga pode ser estornada."
+                    erro: true
+                    mensagenserro: []
+                    codigoretorno: 400
+                    data: []
                 ja_estornada:
                   summary: Cobrança já estornada por completo
                   value:
-                    mensagem: "Um erro inesperado acabou de acontecer."
+                    mensagem: "Esta cobrança já foi estornada por completo."
                     erro: true
                     mensagenserro: []
                     codigoretorno: 400
-                    id: "00000000-0000-0000-0000-000000000000"
+                    data: []
+                em_processamento:
+                  summary: Outro estorno ainda em processamento
+                  value:
+                    mensagem: "Um estorno desta cobrança ainda está em processamento. Tente novamente quando ele for concluído."
+                    erro: true
+                    mensagenserro: []
+                    codigoretorno: 400
                     data: []
                 valor_excede:
-                  summary: Valor excede o disponível para estorno
+                  summary: Valor excede o saldo que pode ser estornado
                   value:
-                    mensagem: "Um erro inesperado acabou de acontecer."
+                    mensagem: "O valor excede os 7000 centavos que ainda podem ser estornados nesta cobrança."
                     erro: true
                     mensagenserro: []
                     codigoretorno: 400
-                    id: "00000000-0000-0000-0000-000000000000"
+                    data: []
+                valor_minimo:
+                  summary: Estorno parcial abaixo de 100 centavos
+                  value:
+                    mensagem: "O estorno parcial deve ser de pelo menos 100 centavos."
+                    erro: true
+                    mensagenserro: []
+                    codigoretorno: 400
+                    data: []
+                nao_suportado:
+                  summary: A adquirente não suporta este estorno
+                  value:
+                    mensagem: "A adquirente desta cobrança não suporta este estorno."
+                    erro: true
+                    mensagenserro: []
+                    codigoretorno: 400
+                    data: []
+                recusado_adquirente:
+                  summary: A adquirente recusou o estorno
+                  value:
+                    mensagem: "A adquirente não aceitou o estorno. Tente novamente mais tarde."
+                    erro: true
+                    mensagenserro:
+                      - "Motivo informado pela adquirente"
+                    codigoretorno: 400
                     data: []
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -2624,8 +2675,24 @@ paths:
 
         **Captura.** Um pagamento com cartão sem `capture_method` usa `manual`: o valor é autorizado e o pedido
         fica em `requires_capture` até você chamar `POST /v2/orders/{id}/capture`. Com `capture_method: automatic`,
-        a venda é direta, mas só em pedidos com um único pagamento. Em pedidos com dois ou mais pagamentos, todo
-        cartão é pré-autorizado. Em cartão + PIX, o cartão é capturado automaticamente quando o PIX é pago.
+        a venda é direta. Em pedidos com vários cartões e sem PIX, todos os cartões precisam usar o mesmo
+        `capture_method` (valores diferentes retornam 422 `validation_error` em `payments.N.capture_method`): com
+        `automatic`, os cartões são capturados assim que todos forem autorizados; com `manual`, o pedido fica em
+        `requires_capture`. Em cartão + PIX, os cartões são capturados automaticamente depois que o PIX é pago, e
+        `capture_method: manual` em um cartão retorna 422 `validation_error` em `payments.N.capture_method`.
+
+
+        **Vários pagamentos.** Um pedido com vários pagamentos aceita um ou mais cartões e no máximo um PIX. Ele
+        precisa ter pelo menos um cartão e não aceita boleto; outra combinação retorna 422
+        `unsupported_payment_method_combination`. Todos os pagamentos passam pela análise de fraude antes de
+        qualquer cobrança: uma recusa encerra o pedido sem cobrar nada, e uma verificação pede um único código para
+        o pedido inteiro (`POST /v2/orders/{id}/confirm`). Depois, os cartões são pré-autorizados e o PIX só é
+        gerado quando todos os cartões estiverem autorizados; o pedido fica em `requires_action` com o QR Code em
+        `next_action`. Quando o PIX é pago, os cartões são capturados, o pedido fica `paid` e `order.paid` é
+        enviado uma única vez. Com cartão no pedido, o PIX expira em no máximo 24 horas (`pix_expiration` até
+        86400); se ele expirar, as autorizações dos cartões são liberadas, o pedido é cancelado e `order.failed` é
+        enviado. Um PIX pago depois que o pedido foi cancelado ou falhou é devolvido automaticamente ao comprador:
+        o pedido não fica `paid` e nenhum `charge.paid` é enviado.
 
 
         **201 não significa pago.** A resposta traz o resultado da autorização: `requires_capture`,
@@ -2635,13 +2702,14 @@ paths:
 
 
         **Tudo ou nada.** Se um dos pagamentos for recusado, os pagamentos já autorizados são desfeitos e o
-        pedido falha.
+        pedido falha. Se a captura de um cartão for recusada depois que o PIX foi pago, os cartões já capturados e
+        o PIX são estornados e o pedido fica `failed`, com `failure_reason`.
 
 
         **PayPal.** O PayPal processa apenas cobranças em `BRL`: um pedido com `currency` diferente de `BRL` processado por ele é
         recusado com 402, mesmo com a conversão para real, e `failure_reason`, não com erro de requisição. O PayPal nunca é escolhido para pedidos com
         dois ou mais pagamentos, porque não tem as capacidades exigidas por esse tipo de pedido. Se ele for a única
-        adquirente da conta, esses pedidos retornam 422 `acquirer_feature_not_supported`.
+        adquirente da conta, esses pedidos retornam 422 `payment_method_unavailable`.
       operationId: v2CreateOrder
       security:
         - secretKeyAuth: []
@@ -2936,6 +3004,22 @@ paths:
                       code: validation_error
                       message: The items must sum to the total amount of all payments.
                       param: items
+                manual_capture_with_pix:
+                  summary: Cartão com captura manual junto com PIX
+                  value:
+                    error:
+                      type: invalid_request_error
+                      code: validation_error
+                      message: Um cartão pago junto com um PIX é capturado automaticamente quando o PIX é pago; a captura manual não está disponível.
+                      param: payments.0.capture_method
+                capture_method_mismatch:
+                  summary: Cartões com capture_method diferentes, sem PIX
+                  value:
+                    error:
+                      type: invalid_request_error
+                      code: validation_error
+                      message: Todos os cartões de um pedido sem PIX precisam usar o mesmo capture_method.
+                      param: payments.1.capture_method
                 card_token_invalid:
                   summary: Cartão salvo não encontrado nesta conta
                   value:
@@ -2967,12 +3051,23 @@ paths:
                       code: unsupported_payment_method_combination
                       message: Esta combinação de meios de pagamento não é suportada.
                 acquirer_feature_not_supported:
-                  summary: Nenhuma adquirente da conta suporta a composição
+                  summary: Nenhuma adquirente da conta suporta a composição (um único pagamento)
                   value:
                     error:
                       type: invalid_request_error
                       code: acquirer_feature_not_supported
                       message: Nenhuma adquirência habilitada para esta conta suporta esta composição de pagamentos.
+                payment_method_unavailable:
+                  summary: Nenhuma adquirente da conta processa um pagamento do pedido (vários pagamentos)
+                  description: >
+                    Em um pedido com vários pagamentos, nenhuma adquirente habilitada na conta processa o pagamento
+                    indicado em `param`. Substitui `acquirer_feature_not_supported` nesse tipo de pedido.
+                  value:
+                    error:
+                      type: invalid_request_error
+                      code: payment_method_unavailable
+                      message: Nenhuma adquirente habilitada para esta conta processa este pagamento do pedido.
+                      param: payments.1
                 idempotency_key_conflict:
                   summary: Idempotency-Key usada com outro corpo
                   value:
@@ -3048,8 +3143,10 @@ paths:
       description: >
         Captura os pagamentos com cartão autorizados de um pedido em `requires_capture`. Se a captura for aceita,
         o pedido fica `paid`. Se uma captura for recusada, as demais são desfeitas e a resposta é 402 com
-        `failure_reason`. Em cartão + PIX, não chame esta rota: o cartão é capturado automaticamente quando o
-        PIX é pago.
+        `failure_reason`. Em cartão + PIX, não chame esta rota: os cartões são capturados automaticamente quando
+        o PIX é pago. Em vários cartões com `capture_method: automatic`, também não: os cartões são capturados
+        assim que todos forem autorizados. Se outra captura, cancelamento ou confirmação do mesmo pedido estiver
+        em andamento, a resposta é 409 `order_operation_in_progress`.
       operationId: v2CaptureOrder
       security:
         - secretKeyAuth: []
@@ -3102,7 +3199,7 @@ paths:
         '404':
           $ref: '#/components/responses/V2OrderNotFound'
         '409':
-          $ref: '#/components/responses/V2IdempotencyInUse'
+          $ref: '#/components/responses/V2OrderOperationConflict'
         '422':
           description: O pedido não está aguardando captura
           content:
@@ -3112,6 +3209,9 @@ paths:
               examples:
                 order_not_capturable:
                   summary: Pedido fora de requires_capture
+                  description: >
+                    Também devolvido quando um pagamento do pedido já foi devolvido (por exemplo, depois de um
+                    cancelamento que parou no meio) ou quando o PIX do pedido não está pago.
                   value:
                     error:
                       type: invalid_request_error
@@ -3133,8 +3233,20 @@ paths:
       summary: Cancelar pedido
       description: >
         Cancela um pedido com cartão autorizado (`requires_capture`) ou aguardando o pagamento do PIX, desfazendo
-        as autorizações. Um pedido aguardando verificação por código (`next_action.type: otp_confirmation`) não
-        pode ser cancelado. Para devolver um pagamento já pago, use o estorno da cobrança.
+        as autorizações. Para devolver um pagamento já pago, use o estorno da cobrança.
+
+
+        O status `requires_action` aparece em dois casos, diferenciados por `next_action.type`. Com
+        `pix_display_qr_code` (aguardando o pagamento do PIX), o cancelamento é aceito. Com `otp_confirmation`
+        (aguardando o código de confirmação do antifraude), o cancelamento é recusado com 422
+        `order_not_cancelable` (`type: invalid_request_error`): o pedido ainda não chegou à adquirente e nada é
+        cobrado se o código não for confirmado.
+
+
+        O cancelamento libera todos os pagamentos do pedido: desfaz as autorizações de cartão, estorna os
+        pagamentos já capturados e cancela o PIX pendente. Se algum pagamento não puder ser liberado na
+        adquirente, a resposta é 502 `order_cancel_incomplete`: o pedido não foi cancelado e continua aberto.
+        Repita o cancelamento.
       operationId: v2CancelOrder
       security:
         - secretKeyAuth: []
@@ -3185,7 +3297,7 @@ paths:
         '404':
           $ref: '#/components/responses/V2OrderNotFound'
         '409':
-          $ref: '#/components/responses/V2IdempotencyInUse'
+          $ref: '#/components/responses/V2OrderOperationConflict'
         '422':
           description: O pedido não pode ser cancelado no status atual
           content:
@@ -3209,6 +3321,19 @@ paths:
                       message: Esta Idempotency-Key já foi usada com um corpo de requisição diferente.
         '429':
           $ref: '#/components/responses/V2ThrottleExceeded'
+        '502':
+          description: >
+            O cancelamento não liberou todos os pagamentos do pedido na adquirente. O pedido não foi cancelado e
+            continua aberto. Repita o cancelamento.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+              example:
+                error:
+                  type: api_error
+                  code: order_cancel_incomplete
+                  message: A adquirente não liberou todos os pagamentos deste pedido, então ele não foi cancelado. Tente novamente em instantes.
 
   /v2/orders/{id}/confirm:
     post:
@@ -3219,6 +3344,12 @@ paths:
         `next_action.type: otp_confirmation`. Nada é cobrado até a confirmação. Com o código válido, o pedido
         segue para o processamento do pagamento; se o pagamento for recusado, a resposta é 402 com
         `failure_reason`. A verificação por código não gera webhook no formato v2: ela gera `order.challenged` no formato v1, inclusive a cada reenvio.
+
+
+        Em um pedido com vários pagamentos, um único código confirma o pedido inteiro; depois da confirmação, os
+        cartões são autorizados e, se houver PIX, o pedido volta em `requires_action` com o QR Code em
+        `next_action`. Se outra captura, cancelamento ou confirmação do mesmo pedido estiver em andamento, a
+        resposta é 409 `order_operation_in_progress`.
       operationId: v2ConfirmOrder
       security:
         - secretKeyAuth: []
@@ -3249,7 +3380,7 @@ paths:
         '404':
           $ref: '#/components/responses/V2OrderNotFound'
         '409':
-          $ref: '#/components/responses/V2IdempotencyInUse'
+          $ref: '#/components/responses/V2OrderOperationConflict'
         '422':
           description: Código ausente, inválido ou pedido sem verificação pendente
           content:
@@ -3419,7 +3550,10 @@ paths:
 
 
         **O estorno é assíncrono.** A resposta traz a cobrança em `refund_processing`. A conclusão chega pelos
-        webhooks `charge.refunded` ou `charge.partial_refunded`. O suporte a estorno, inclusive parcial, depende
+        webhooks `charge.refunded` ou `charge.partial_refunded` (com `data.status` `refunded` ou `partially_refunded`).
+        Enquanto a cobrança está em `refund_processing`, `amount_refundable` é 0 e `amount_refunded` depende da
+        adquirente: na Erede já inclui o valor pedido; na Pagar.me e no PayPal, só após a confirmação. O pedido ou
+        a fatura continua `paid` após um estorno parcial. O suporte a estorno, inclusive parcial, depende
         da adquirente da cobrança: quando ela não suporta, a resposta é 422 (`refund_not_supported`).
       operationId: v2RefundCharge
       security:
@@ -4317,7 +4451,10 @@ paths:
         - name: status
           in: query
           required: false
-          description: Filtra as faturas pelo status
+          description: >
+            Filtra as faturas pelo status. `partially_refunded` traz as faturas com alguma cobrança estornada
+            parcialmente e as faturas antigas com esse status. Uma fatura estornada parcialmente é exibida como
+            `paid` e também aparece em `paid`.
           schema:
             type: string
             enum: [paid, failed, pending, canceled, refunded, partially_refunded, chargeback]
@@ -4990,6 +5127,30 @@ components:
               type: idempotency_error
               code: idempotency_key_in_use
               message: Uma requisição com esta Idempotency-Key ainda está em processamento. Tente novamente em instantes.
+    V2OrderOperationConflict:
+      description: >
+        Outra captura, cancelamento ou confirmação do mesmo pedido ainda está em andamento
+        (`order_operation_in_progress`), ou uma requisição com a mesma `Idempotency-Key` ainda está em andamento
+        (`idempotency_key_in_use`). Tente novamente em instantes
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/V2Error'
+          examples:
+            order_operation_in_progress:
+              summary: Outra operação do pedido em andamento
+              value:
+                error:
+                  type: invalid_request_error
+                  code: order_operation_in_progress
+                  message: Este pedido já está sendo capturado, cancelado ou confirmado. Tente novamente em instantes.
+            idempotency_key_in_use:
+              summary: Idempotency-Key em andamento
+              value:
+                error:
+                  type: idempotency_error
+                  code: idempotency_key_in_use
+                  message: Uma requisição com esta Idempotency-Key ainda está em processamento. Tente novamente em instantes.
     V2ThrottleExceeded:
       description: >
         Limite geral de requisições excedido (120 por minuto por chave de API e por conta). Usa o envelope
@@ -5522,9 +5683,11 @@ components:
           default: manual
           description: >
             Só para cartão. `manual` (padrão) autoriza o valor e deixa o pedido em `requires_capture` até
-            `POST /v2/orders/{id}/capture`. `automatic` faz a venda direta, mas só em pedidos com um único
-            pagamento: em pedidos com dois ou mais pagamentos, todo cartão é pré-autorizado. Em cartão + PIX,
-            o cartão é capturado automaticamente quando o PIX é pago.
+            `POST /v2/orders/{id}/capture`. `automatic` faz a venda direta. Em pedidos com vários cartões e sem
+            PIX, todos os cartões precisam usar o mesmo valor (senão, 422 `validation_error` em
+            `payments.N.capture_method`); com `automatic`, os cartões são capturados assim que todos forem
+            autorizados. Em cartão + PIX, os cartões são capturados automaticamente quando o PIX é pago, e
+            `manual` retorna 422 `validation_error` em `payments.N.capture_method`.
         card:
           $ref: '#/components/schemas/V2OrderCardInput'
         pix_expiration:
@@ -5532,7 +5695,8 @@ components:
           minimum: 1
           description: >
             Só para PIX. Tempo de expiração do QR Code, em segundos. Quando o pedido também tem cartão, o máximo é
-            86400 (24 horas), porque o cartão fica pré-autorizado até o PIX ser pago.
+            86400 (24 horas), porque o cartão fica pré-autorizado até o PIX ser pago. Se o PIX expirar, as
+            autorizações dos cartões são liberadas e o pedido é cancelado (`order.failed`).
           example: 3600
         split:
           type: array
@@ -5590,13 +5754,17 @@ components:
           description: >
             Restringe a escolha às adquirentes habilitadas para compra internacional. Não tem relação com
             `currency`: uma cobrança em BRL pode ser internacional. Se nenhuma adquirente da conta atender, a
-            resposta é `422` `acquirer_feature_not_supported`. Não é devolvido na resposta.
+            resposta é `422` `acquirer_feature_not_supported` (pedido com um único pagamento) ou `422`
+            `payment_method_unavailable` (pedido com vários pagamentos). Não é devolvido na resposta.
         customer:
           $ref: '#/components/schemas/V2Customer'
         payments:
           type: array
           minItems: 1
-          description: Um ou mais meios de pagamento. Todos são processados juntos, no mesmo pedido
+          description: >
+            Um ou mais meios de pagamento. Todos são processados juntos, no mesmo pedido. Com vários pagamentos,
+            o pedido aceita um ou mais cartões e no máximo um PIX, precisa ter pelo menos um cartão e não aceita
+            boleto (senão, 422 `unsupported_payment_method_combination`)
           items:
             $ref: '#/components/schemas/V2OrderPayment'
         items:
@@ -5665,6 +5833,12 @@ components:
           type: integer
           description: Valor estornado, em centavos
           example: 0
+        amount_refundable:
+          type: integer
+          description: >
+            Quanto ainda pode ser estornado, em centavos de real. `0` se o pagamento não estiver `paid` ou
+            `partially_refunded`
+          example: 10000
         currency:
           type: string
           enum: [brl]
@@ -5776,7 +5950,10 @@ components:
         Pedido. O `status` é a agregação dos seus pagamentos. `processing`: em processamento.
         `requires_capture`: cartão autorizado, aguardando captura. `requires_action`: PIX aguardando pagamento
         ou verificação por código (veja `next_action`). `paid`: pago. `failed`: recusado (veja `failure_reason`).
-        `canceled`: cancelado. `refunded` e `partially_refunded`: estornado. `chargeback`: contestado.
+        `canceled`: cancelado. `refunded`: estornado por completo. `chargeback`: contestado. Um estorno parcial
+        mantém o pedido em `paid`; `partially_refunded` só aparece em pedidos antigos. Com vários pagamentos, o
+        pedido fica `paid` enquanto algum seguir pago, e passa a `refunded` (ou `chargeback`) quando todos forem
+        estornados.
       properties:
         id:
           type: string
@@ -5810,6 +5987,10 @@ components:
           type: integer
           description: Valor total cobrado, em centavos de real (soma dos pagamentos)
           example: 10000
+        amount_refunded:
+          type: integer
+          description: Total já estornado, em centavos de real (soma dos pagamentos). `amount` não diminui
+          example: 0
         payments:
           type: array
           items:
@@ -6407,8 +6588,9 @@ components:
       description: >
         Fatura de um ciclo da assinatura. `processing`: em processamento. `requires_action`: PIX aguardando
         pagamento ou verificação por código (veja `next_action`). `paid`: paga. `failed`: recusada (veja
-        `failure_reason`). `canceled`: cancelada. `refunded` e `partially_refunded`: estornada. `chargeback`:
-        contestada.
+        `failure_reason`). `canceled`: cancelada. `refunded`: estornada por completo. `chargeback`: contestada.
+        Um estorno parcial, ou um estorno em processamento, mantém a fatura em `paid`; `partially_refunded` só
+        aparece em faturas antigas.
       properties:
         id:
           type: string
@@ -6458,6 +6640,10 @@ components:
             Σ `items[].amount_total` − Σ `discounts[].amount_applied` + Σ `increments[].amount_applied`. Somar
             `items[].amount × quantity` não tem essa garantia.
           example: 9000
+        amount_refunded:
+          type: integer
+          description: Total já estornado, em centavos de real (soma das cobranças da fatura). `amount` não diminui
+          example: 0
         attempts:
           type: integer
           description: Tentativas de cobrança
@@ -8502,6 +8688,10 @@ components:
           format: float
           description: Valor da cobrança
           example: 199.80
+        canceled_amount:
+          type: integer
+          description: Total já estornado da cobrança, em centavos (`value` está em reais)
+          example: 0
         payment_type:
           type: string
           description: Tipo de pagamento

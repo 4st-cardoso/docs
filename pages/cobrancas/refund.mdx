@@ -4,13 +4,23 @@ openapi: "POST /v1/charge/refund/{code}"
 ---
 
 <Note>
-  Requer o header `account`. Apenas cobranças com status `Approved` podem ser estornadas.
+  Requer o header `account`. Só cobranças com status `Paid` ou `PartiallyRefunded` podem ser estornadas.
 </Note>
 
 <Tip>
-  Para estorno parcial, informe o campo `value` no body com o valor em **centavos** (inteiro). Ex: para estornar R$ 50,00, envie `"value": 5000`.
-  Para estorno total, omita o campo `value` ou não envie body.
+  Para estorno parcial, informe o campo `value` no body com o valor em **centavos**, como inteiro positivo. Ex: para estornar R$ 50,00, envie `"value": 5000` (o texto `"5000"`, só com dígitos, também é aceito).
+  Para estornar todo o saldo restante, omita o campo `value` ou não envie body.
 </Tip>
+
+## Regras
+
+- `value` precisa ser um inteiro positivo em centavos. Valores como `"10.50"`, `10.5`, `0`, negativos ou texto são recusados com **400** ("O valor do estorno deve ser um número inteiro positivo, em centavos."). Nada é arredondado.
+- Um estorno parcial precisa ser de pelo menos **100 centavos** (R$ 1,00).
+- O valor não pode passar do saldo que ainda pode ser estornado: o valor da cobrança menos o que já foi estornado.
+- Só um estorno por vez: enquanto um estorno da cobrança estiver em processamento (`ProcessingRefund`), outro é recusado.
+- A disponibilidade do estorno, total ou parcial, depende da **adquirente que processou a cobrança**. Quando ela não suporta a operação, o estorno é recusado.
+
+Os erros respondem **400** no envelope padrão, com a mensagem em `mensagem`. Quando a adquirente recusa o estorno, o motivo informado por ela vem em `mensagenserro`.
 
 <Warning>
   O prazo e as condições para estorno dependem do gateway de pagamento utilizado.

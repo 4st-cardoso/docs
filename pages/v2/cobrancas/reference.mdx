@@ -116,7 +116,7 @@ Envie `POST /v2/charges/{id}/refund` para devolver o valor ao cliente.
 
 ### O estorno é assíncrono
 
-A resposta de sucesso (`200`) traz a cobrança com `status: "refund_processing"`. O estorno termina quando a adquirente confirma. Você recebe o resultado pelos webhooks `charge.refunded` ou `charge.partial_refunded`.
+A resposta de sucesso (`200`) traz a cobrança com `status: "refund_processing"`. O estorno termina quando a adquirente confirma. Você recebe o resultado pelos webhooks `charge.refunded` ou `charge.partial_refunded`, com `data.status` igual ao da API (`refunded` ou `partially_refunded`).
 
 ```
 POST /v2/charges/{id}/refund → 200 (status: refund_processing)
@@ -125,6 +125,12 @@ POST /v2/charges/{id}/refund → 200 (status: refund_processing)
           ├─ Estorno total   → status: refunded           → webhook charge.refunded
           └─ Estorno parcial → status: partially_refunded → webhook charge.partial_refunded
 ```
+
+<Note>
+  Enquanto a cobrança está em `refund_processing`, `amount_refundable` é `0`, e o `amount_refunded` depende da adquirente. Na Erede, ele já inclui o valor pedido. Na Pagar.me e no PayPal, ele só aumenta depois da confirmação. Para saber se o estorno terminou, use o `status`, não o `amount_refunded`.
+</Note>
+
+O pedido ou a fatura da cobrança continua `paid` depois de um estorno parcial e só passa a `refunded` quando é estornado por completo.
 
 Depois de um estorno parcial de R$ 30,00 em uma cobrança de R$ 100,00, a cobrança fica assim:
 

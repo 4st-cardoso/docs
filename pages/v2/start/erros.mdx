@@ -149,6 +149,7 @@ Estes erros trazem `customer_message` para exibir ao pagador.
 |--------------------------|------------------------------------------------------------------------|
 | `idempotency_key_in_use` | Uma requisição com a mesma `Idempotency-Key` ainda está em andamento   |
 | `external_reference_already_used` | A `external_reference` já está em outro pedido (`POST /v2/orders`) ou em outra assinatura (`POST /v2/subscriptions`) da conta. Tipo `invalid_request_error`, `param` `external_reference`. Nada é criado |
+| `order_operation_in_progress` | Outra captura, cancelamento ou confirmação do mesmo pedido ainda está em andamento (`/capture`, `/cancel` e `/confirm` de `/v2/orders/{id}`). Tipo `invalid_request_error`. Tente de novo em instantes |
 
 ### `422` — Não processável
 
@@ -161,8 +162,9 @@ Estes erros trazem `customer_message` para exibir ao pagador.
 | `split_error`                            | A configuração de split é inválida                                              |
 | `fraud_bypass_not_allowed`               | A conta não tem permissão para pular a análise de fraude                        |
 | `unsupported_payment_method_combination` | A combinação de meios de pagamento não é suportada                              |
-| `acquirer_feature_not_supported`         | Nenhuma adquirente da conta suporta esta composição de pagamento               |
-| `order_not_capturable`                   | O pedido não está aguardando captura                                            |
+| `acquirer_feature_not_supported`         | Nenhuma adquirente da conta suporta esta composição de pagamento (pedido com um único pagamento) |
+| `payment_method_unavailable`             | Pedido com vários pagamentos: nenhuma adquirente habilitada na conta processa o pagamento N (`param`: `payments.N`) |
+| `order_not_capturable`                   | O pedido não está aguardando captura, um pagamento do pedido já foi devolvido (por exemplo, depois de um cancelamento que parou no meio) ou o PIX do pedido não está pago |
 | `order_not_cancelable`                   | O pedido não pode ser cancelado no status atual                                 |
 | `order_not_confirmable`                  | O pedido ou a fatura não está aguardando código de verificação                  |
 | `confirmation_code_invalid`              | O código de verificação é inválido ou expirou                                   |
@@ -197,6 +199,7 @@ Estes erros trazem o header `Retry-After` com os segundos até a próxima tentat
 |--------|------------------|-------------|--------------------------------------------------------|
 | `500`  | `internal_error` | `api_error` | Erro inesperado. Tente novamente mais tarde            |
 | `502`  | `refund_failed`  | `api_error` | A adquirente não aceitou o estorno. Tente mais tarde   |
+| `502`  | `order_cancel_incomplete` | `api_error` | O cancelamento não liberou todos os pagamentos do pedido na adquirente. O pedido **não** foi cancelado e continua aberto. Repita o cancelamento |
 
 ---
 

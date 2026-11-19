@@ -141,6 +141,8 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
 - A soma de `items[].amount × items[].quantity` precisa ser igual à soma de `payments[].amount`.
 - Um pagamento com cartão precisa de `card.token` **ou** de todos os dados do cartão.
 - Quando o pedido tem cartão, o `pix_expiration` de um pagamento PIX pode ser de no máximo **86400 segundos** (24 horas). O cartão fica pré-autorizado enquanto o PIX não é pago.
+- Um pedido com vários pagamentos aceita **um ou mais cartões e no máximo um PIX**. Ele precisa ter pelo menos um cartão, e boleto não é aceito. Outra combinação retorna `422` (`unsupported_payment_method_combination`). Veja [Pedido com vários pagamentos](#pedido-com-vários-pagamentos).
+- Com PIX no pedido, um cartão com `capture_method: "manual"` retorna `422` `validation_error` (`param`: `payments.N.capture_method`). Sem PIX, todos os cartões precisam usar o mesmo `capture_method`. Valores diferentes retornam `422` `validation_error` (`param`: `payments.N.capture_method`).
 - A soma de `split[].amount` precisa ser igual ao `amount` do pagamento.
 - Quando o split está habilitado na plataforma, **exatamente um** recebedor precisa ter `options.charge_processing_fee: true`, e o valor dele precisa cobrir as taxas de processamento. Pelo menos um recebedor precisa ter `options.charge_remainder_fee: true` e pelo menos um precisa ter `options.liable: true`. Um split que não pode ser aplicado retorna `422` (`split_error`).
 
@@ -190,6 +192,7 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
   "status": "requires_capture",
   "currency": "brl",
   "amount": 10000,
+  "amount_refunded": 0,
   "original_amount": 10000,
   "original_currency": "brl",
   "payments": [
@@ -199,6 +202,7 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
       "status": "requires_capture",
       "amount": 10000,
       "amount_refunded": 0,
+      "amount_refundable": 0,
       "currency": "brl",
       "original_amount": 10000,
       "original_currency": "brl",
@@ -229,6 +233,7 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
   "status": "requires_action",
   "currency": "brl",
   "amount": 5000,
+  "amount_refunded": 0,
   "original_amount": 5000,
   "original_currency": "brl",
   "payments": [
@@ -238,6 +243,7 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
       "status": "requires_action",
       "amount": 5000,
       "amount_refunded": 0,
+      "amount_refundable": 0,
       "currency": "brl",
       "original_amount": 5000,
       "original_currency": "brl",
@@ -265,7 +271,7 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
 
 ### Cartão + PIX
 
-Envie dois itens em `payments`. O pedido é criado com dois pagamentos e fica em `requires_action` com o QR Code em `next_action`. O cartão fica em `requires_capture` e é **capturado automaticamente** quando o PIX é pago.
+Envie dois itens em `payments`. O pedido é criado com dois pagamentos e fica em `requires_action` com o QR Code em `next_action`. O cartão fica em `requires_capture` e é **capturado automaticamente** quando o PIX é pago. Não envie `capture_method: "manual"` no cartão. Veja a sequência completa em [Pedido com vários pagamentos](#pedido-com-vários-pagamentos).
 
 ```json Pagamentos
 "payments": [
@@ -314,12 +320,77 @@ Um pagamento com cartão pode ser só **autorizado** (o limite fica reservado) o
 | Um pagamento com cartão, sem `capture_method`    | Captura manual: o pedido fica em `requires_capture`. Chame [`/capture`](/pages/v2/pedidos/capture) |
 | Um pagamento com cartão, `capture_method: "manual"` | Igual ao anterior                                                           |
 | Um pagamento com cartão, `capture_method: "automatic"` | Venda direta, sem captura manual                                       |
-| Dois ou mais cartões                             | Todos os cartões são pré-autorizados, mesmo com `automatic`. Chame `/capture`  |
-| Cartão + PIX                                     | O cartão é pré-autorizado e capturado **automaticamente** quando o PIX é pago. Não chame `/capture` |
+| Dois ou mais cartões, todos `manual` (ou sem `capture_method`) | Todos os cartões são pré-autorizados e o pedido fica em `requires_capture`. Chame `/capture` |
+| Dois ou mais cartões, todos `automatic`          | Os cartões são capturados assim que **todos** forem autorizados, e o pedido fica `paid` |
+| Dois ou mais cartões com `capture_method` diferentes, sem PIX | Recusado com `422` `validation_error` (`param`: `payments.N.capture_method`) |
+| Cartão + PIX                                     | Os cartões são pré-autorizados e capturados **automaticamente** quando o PIX é pago. Não chame `/capture` |
+| Cartão com `capture_method: "manual"` + PIX      | Recusado com `422` `validation_error` (`param`: `payments.N.capture_method`) |
+
+<Note>
+  Uma autorização não capturada não fica reservada para sempre. Se o pedido continuar em `requires_capture` por cerca de **26 horas**, a 4SeletPay libera as autorizações dos cartões. O pedido passa a `canceled`, e o webhook [`order.failed`](/pages/v2/webhooks/events/order) é enviado uma única vez. Vale para pedidos com um ou mais cartões em captura manual. Capture antes desse prazo.
+</Note>
 
 <Warning>
-  Um pedido com vários pagamentos é **tudo ou nada**. Se um pagamento for recusado, os que já foram autorizados são desfeitos e o pedido falha. O mesmo vale para a captura: se a adquirente recusar a captura de um cartão, os demais são desfeitos e o pedido fica `failed`, com o motivo em `failure_reason`.
+  Um pedido com vários pagamentos é **tudo ou nada**. Se um pagamento for recusado, os que já foram autorizados são desfeitos e o pedido falha. O mesmo vale para a captura: se a adquirente recusar a captura de um cartão, os cartões já capturados são estornados, o PIX pago é estornado e o pedido fica `failed`, com o motivo em `failure_reason`.
 </Warning>
+
+---
+
+## Pedido com vários pagamentos
+
+Envie mais de um item em `payments` para dividir a compra entre meios de pagamento.
+
+| Combinação                        | Aceita |
+|-----------------------------------|--------|
+| Dois ou mais cartões              | Sim    |
+| Um ou mais cartões + um PIX       | Sim    |
+| Dois ou mais PIX                  | Não    |
+| PIX sem cartão                    | Não    |
+| Qualquer combinação com boleto    | Não    |
+
+Uma combinação não aceita retorna `422` (`unsupported_payment_method_combination`). Se nenhuma adquirente habilitada na sua conta puder processar um dos pagamentos, a resposta é `422` (`payment_method_unavailable`), com `param` indicando o pagamento (ex.: `payments.1`).
+
+### Sequência
+
+1. **Análise de fraude.** Todos os pagamentos do pedido são analisados antes de qualquer cobrança. Se a análise recusar um pagamento, o pedido inteiro falha e nada é cobrado.
+2. **Código de verificação.** Se a análise pedir verificação, o pedido inteiro aguarda **um único** código em [`POST /v2/orders/{id}/confirm`](/pages/v2/pedidos/confirm). Depois da confirmação, os pagamentos são processados.
+3. **Autorização dos cartões.** Os cartões são pré-autorizados primeiro: o limite do comprador fica reservado.
+4. **Emissão do PIX.** O PIX só é gerado depois que **todos** os cartões forem autorizados. O pedido fica em `requires_action`, com o QR Code em `next_action`.
+5. **Captura.** Os cartões só são capturados depois que o PIX é pago. Então o pedido passa a `paid`, e o webhook [`order.paid`](/pages/v2/webhooks/events/order) é enviado **uma única vez**.
+
+Sem PIX no pedido, a captura segue o `capture_method` dos cartões. Veja [Captura](#captura).
+
+### Expiração do PIX
+
+Quando o pedido também tem cartão, o PIX expira em no máximo **24 horas** (`pix_expiration` de até `86400` segundos). Se o PIX expirar sem ser pago, as autorizações dos cartões são liberadas e o pedido é cancelado. O webhook enviado é [`order.failed`](/pages/v2/webhooks/events/order).
+
+Se a adquirente não confirmar a liberação de um cartão, o pedido continua aberto (`requires_action`) e a liberação é tentada de novo automaticamente, o que pode levar algumas horas. O pedido só passa a `canceled`, e o `order.failed` só é enviado, quando todas as autorizações forem liberadas. O webhook sai uma única vez.
+
+### Captura recusada depois do PIX pago
+
+Se a captura de um cartão for recusada depois que o PIX foi pago, o pedido falha. Os cartões já capturados são estornados, a autorização do cartão recusado é liberada, o PIX é estornado, e o pedido responde `failed`, com o motivo em `failure_reason`.
+
+Os webhooks enviados são:
+
+| Webhook | Quando |
+|---|---|
+| [`charge.paid`](/pages/v2/webhooks/events/charge) do PIX | Quando o PIX é pago, antes da captura. |
+| [`order.failed`](/pages/v2/webhooks/events/order) | Uma única vez, quando o pedido falha. |
+| [`charge.refunded`](/pages/v2/webhooks/events/charge) do PIX e de cada cartão já capturado | Quando a adquirente confirma o estorno. Dependendo da adquirente, isso acontece logo após a falha ou alguns minutos depois. |
+
+O cartão cuja autorização foi liberada não gera webhook. O pedido não recebe `order.paid` nem `order.refunded`.
+
+<Note>
+  O `type` do webhook é o evento que aconteceu: o PIX gera um `charge.paid` e um `charge.refunded`, um de cada. Já o `data` traz a cobrança como ela está **no momento do envio**. Se o estorno acontecer antes de o `charge.paid` sair, ele chega com `data.status: "refunded"`. Trate os webhooks pelo `id` da cobrança, sem depender da ordem de chegada, e use o `status` do pedido como estado final.
+</Note>
+
+### PIX pago depois do encerramento
+
+Se o PIX for pago depois que o pedido foi cancelado ou falhou, o valor é **devolvido automaticamente** ao comprador. O pedido não passa a `paid`, e nenhum `charge.paid` é enviado para esse pagamento.
+
+### Operações simultâneas
+
+A captura, o cancelamento e a confirmação de um mesmo pedido não rodam ao mesmo tempo. Se uma delas ainda estiver em andamento, a outra responde `409` (`order_operation_in_progress`). Aguarde alguns instantes e tente de novo.
 
 ---
 
@@ -346,6 +417,7 @@ Por isso, pedidos, pagamentos, cobranças e faturas respondem com o valor **cobr
   "external_reference": null,
   "status": "requires_capture",
   "amount": 5432,
+  "amount_refunded": 0,
   "currency": "brl",
   "original_amount": 1000,
   "original_currency": "usd",
@@ -356,6 +428,7 @@ Por isso, pedidos, pagamentos, cobranças e faturas respondem com o valor **cobr
       "status": "requires_capture",
       "amount": 5432,
       "amount_refunded": 0,
+      "amount_refundable": 0,
       "currency": "brl",
       "original_amount": 1000,
       "original_currency": "usd",
@@ -386,6 +459,7 @@ Por isso, pedidos, pagamentos, cobranças e faturas respondem com o valor **cobr
 | `external_reference` | string \| null | Referência externa enviada na criação, ou `null`                 |
 | `status`         | string  | Status do pedido (veja abaixo)                                         |
 | `amount`            | integer | Valor total cobrado, em centavos de real (soma dos pagamentos)         |
+| `amount_refunded`   | integer | Total já estornado, em centavos de real (soma dos estornos dos pagamentos). `amount` não diminui com o estorno |
 | `currency`          | string  | Sempre `brl`                                                           |
 | `original_amount`   | integer | Valor total na moeda enviada, em centavos. Igual a `amount` em pedidos em BRL |
 | `original_currency` | string  | Moeda enviada na criação, em minúsculas (`brl`, `usd`)                 |
@@ -406,8 +480,12 @@ O status do pedido é calculado a partir de **todos** os pagamentos, não apenas
 | `failed`             | Recusado. Veja `failure_reason`                                        |
 | `canceled`           | Cancelado                                                              |
 | `refunded`           | Estornado                                                              |
-| `partially_refunded` | Estornado parcialmente                                                 |
+| `partially_refunded` | Legado: aparece apenas em pedidos antigos. Um estorno parcial mantém o pedido em `paid` |
 | `chargeback`         | Contestado pelo portador do cartão                                     |
+
+<Note>
+  Um estorno parcial **não** muda o status do pedido: ele continua `paid`, inclusive enquanto o estorno está em processamento, e só passa a `refunded` quando é estornado por completo. Em um pedido com vários pagamentos, o pedido continua `paid` enquanto algum pagamento seguir pago, mesmo que outro já tenha sido estornado. Quando todos são estornados, ele passa a `refunded`, ou a `chargeback` se algum pagamento sofreu chargeback. O valor devolvido aparece em `amount_refunded` do pedido e de cada pagamento.
+</Note>
 
 ---
 
@@ -422,6 +500,7 @@ Cada item de `payments` é um objeto `payment_intent`. O `id` do pagamento é o 
 | `status`                         | string  | Status do pagamento (veja abaixo)                           |
 | `amount`                         | integer | Valor cobrado, em centavos de real                          |
 | `amount_refunded`                | integer | Total estornado, em centavos de real                        |
+| `amount_refundable`              | integer | Quanto ainda pode ser estornado, em centavos de real. `0` se o pagamento não estiver `paid` ou `partially_refunded` |
 | `currency`                       | string  | Sempre `brl`                                                |
 | `original_amount`                | integer | Valor na moeda enviada, em centavos                         |
 | `original_currency`              | string  | Moeda enviada, em minúsculas (`brl`, `usd`)                 |
@@ -510,14 +589,15 @@ POST /v2/orders
     ├─ Bloqueios de conta, item ou cliente (403)
     ├─ Limite por comprador (429)
     ├─ Validação (422)
-    ├─ Análise de fraude
+    ├─ Análise de fraude (todos os pagamentos, antes de qualquer cobrança)
     │     ├─ Negado          → 402 (failure_reason.code: fraud_suspected)
     │     └─ Verificação     → 201 requires_action (otp_confirmation) → /confirm
     │
     ├─ [PIX]              → 201 requires_action (pix_display_qr_code) → webhook order.paid
     ├─ [Cartão manual]    → 201 requires_capture → /capture → paid
     ├─ [Cartão automático]→ 201 processing ou paid → webhook order.paid
-    ├─ [Cartão + PIX]     → 201 requires_action → PIX pago → cartão capturado → paid
+    ├─ [Cartões automáticos] → todos autorizados → capturados → paid
+    ├─ [Cartões + PIX]    → cartões autorizados → 201 requires_action → PIX pago → cartões capturados → paid
     └─ Recusado           → 402 failed (failure_reason)
 ```
 
@@ -535,11 +615,11 @@ Veja todos os limites em [Idempotência e limites](/pages/v2/start/idempotencia-
 ## Pontos de atenção
 
 - `GET /v2/orders/{id}` só encontra pedidos **criados pela API v2**. Pedidos da v1 retornam `404`.
-- `international` não tem relação com `currency`: ele só restringe a escolha às adquirentes habilitadas para compra internacional, e uma cobrança em BRL pode ser internacional. Se nenhuma adquirente da conta atender, a resposta é `422` (`acquirer_feature_not_supported`). O campo não é devolvido na resposta.
+- `international` não tem relação com `currency`: ele só restringe a escolha às adquirentes habilitadas para compra internacional, e uma cobrança em BRL pode ser internacional. Se nenhuma adquirente da conta atender, a resposta é `422` (`acquirer_feature_not_supported`) em um pedido com um único pagamento, ou `422` (`payment_method_unavailable`) em um pedido com vários pagamentos. O campo não é devolvido na resposta.
 - O **PayPal** processa apenas cobranças em `BRL`. Um pedido com `currency` diferente de `BRL` processado pelo PayPal é recusado, mesmo com a conversão para real: a resposta é `402` com `failure_reason`, como qualquer recusa de pagamento, e não um erro de requisição.
-- O **PayPal** nunca é escolhido para pedidos com dois ou mais pagamentos, porque não tem as capacidades exigidas por esse tipo de pedido. Ele atende pedidos com um único pagamento com cartão. Se o PayPal for a única adquirente da conta, um pedido com dois ou mais pagamentos retorna `422` (`acquirer_feature_not_supported`). É uma limitação do PayPal, não uma falha.
+- O **PayPal** nunca é escolhido para pedidos com dois ou mais pagamentos, porque não tem as capacidades exigidas por esse tipo de pedido. Ele atende pedidos com um único pagamento com cartão. Se o PayPal for a única adquirente da conta, um pedido com dois ou mais pagamentos retorna `422` (`payment_method_unavailable`). É uma limitação do PayPal, não uma falha.
 - Os pedidos da v2 não salvam cartão. O `id` de um cartão salvo vem de [`POST /v2/cards`](/pages/v2/cartoes/create), de uma [assinatura](/pages/v2/assinaturas/reference) ou de um cartão salvo no checkout da v1.
-- Quando o PIX de um pedido com vários pagamentos expira sem ser pago, o pedido é **encerrado**: ele fica `canceled` em `GET /v2/orders/{id}` e a autorização do cartão é desfeita. O webhook que chega é [`order.failed`](/pages/v2/webhooks/events/order), não um evento de cancelamento — a v2 não tem `order.canceled`. Status e evento diferem de propósito: em ambos os casos a venda não se concretizou.
+- Quando o PIX de um pedido com vários pagamentos expira sem ser pago, o pedido é **encerrado**: ele fica `canceled` em `GET /v2/orders/{id}` e as autorizações dos cartões são desfeitas. O webhook que chega é [`order.failed`](/pages/v2/webhooks/events/order), não um evento de cancelamento — a v2 não tem `order.canceled`. Status e evento diferem de propósito: em ambos os casos a venda não se concretizou.
 
 ---
 
@@ -551,16 +631,22 @@ Veja todos os limites em [Idempotência e limites](/pages/v2/start/idempotencia-
 |                               | `422`  | `card_token_invalid`                     | Cartão salvo inexistente na conta (`param`: `payments.N.card.token`) |
 |                               | `422`  | `split_error`                            | O split não pode ser aplicado (`param`: `split`)              |
 |                               | `422`  | `fraud_bypass_not_allowed`               | A conta não pode pular a análise de fraude                    |
+|                               | `422`  | `validation_error`                       | `capture_method` não aceito no pedido com vários pagamentos (`param`: `payments.N.capture_method`) |
 |                               | `422`  | `unsupported_payment_method_combination` | Combinação de meios de pagamento não suportada                |
-|                               | `422`  | `acquirer_feature_not_supported`         | Nenhuma adquirente da conta suporta esta composição           |
+|                               | `422`  | `acquirer_feature_not_supported`         | Pedido com um único pagamento: nenhuma adquirente da conta suporta esta composição |
+|                               | `422`  | `payment_method_unavailable`             | Pedido com vários pagamentos: nenhuma adquirente habilitada na conta processa o pagamento N (`param`: `payments.N`) |
 |                               | `403`  | `account_requests_blocked`, `item_purchases_blocked`, `customer_blocked` | Bloqueio de conta, item ou cliente |
 |                               | `429`  | `rate_limit_exceeded`                    | Muitas tentativas do mesmo comprador                          |
 |                               | `402`  | —                                        | Pagamento recusado (pedido com `failure_reason`)              |
 |                               | `409`  | `external_reference_already_used`        | A `external_reference` já está em outro pedido da conta (`param`: `external_reference`) |
-| `POST /v2/orders/{id}/capture`| `422`  | `order_not_capturable`                   | O pedido não está em `requires_capture`                       |
+| `POST /v2/orders/{id}/capture`| `422`  | `order_not_capturable`                   | O pedido não está em `requires_capture`, um pagamento já foi devolvido (por exemplo, depois de um cancelamento que parou no meio) ou o PIX não está pago |
+|                               | `409`  | `order_operation_in_progress`            | Outra captura, cancelamento ou confirmação do pedido está em andamento. Tente de novo em instantes |
 |                               | `402`  | —                                        | Captura recusada (pedido com `failure_reason`)                |
 | `POST /v2/orders/{id}/cancel` | `422`  | `order_not_cancelable`                   | O pedido não está em `requires_capture` ou `requires_action`  |
-| `POST /v2/orders/{id}/confirm`| `422`  | `parameter_missing`                      | O campo `code` não foi enviado (`param`: `code`)              |
+|                               | `409`  | `order_operation_in_progress`            | Outra captura, cancelamento ou confirmação do pedido está em andamento. Tente de novo em instantes |
+|                               | `502`  | `order_cancel_incomplete`                | Nem todos os pagamentos foram liberados na adquirente. O pedido **não** foi cancelado e continua aberto. Repita o cancelamento |
+| `POST /v2/orders/{id}/confirm`| `409`  | `order_operation_in_progress`            | Outra captura, cancelamento ou confirmação do pedido está em andamento. Tente de novo em instantes |
+|                               | `422`  | `parameter_missing`                      | O campo `code` não foi enviado (`param`: `code`)              |
 |                               | `422`  | `confirmation_code_invalid`              | Código inválido ou expirado                                   |
 |                               | `422`  | `order_not_confirmable`                  | O pedido não aguarda código de verificação                    |
 |                               | `402`  | —                                        | Pagamento recusado após a confirmação                         |

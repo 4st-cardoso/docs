@@ -8,7 +8,7 @@ Os eventos de pedido são enviados para pedidos criados por `POST /v2/orders`. O
 
 | Evento             | Quando acontece                                          |
 |--------------------|----------------------------------------------------------|
-| `order.paid`       | Todos os pagamentos do pedido foram confirmados          |
+| `order.paid`       | Todos os pagamentos do pedido foram confirmados. Enviado uma única vez, mesmo em pedido com vários pagamentos |
 | `order.failed`     | O pedido falhou ou foi encerrado sem venda. O motivo vem em `data.failure_reason` |
 | `order.refunded`   | O pedido foi estornado                                   |
 | `order.chargeback` | O pedido recebeu chargeback                              |
@@ -30,6 +30,7 @@ Os eventos de pedido são enviados para pedidos criados por `POST /v2/orders`. O
     "status": "paid",
     "currency": "brl",
     "amount": 15000,
+    "amount_refunded": 0,
     "original_amount": 15000,
     "original_currency": "brl",
     "payments": [
@@ -39,6 +40,7 @@ Os eventos de pedido são enviados para pedidos criados por `POST /v2/orders`. O
         "status": "paid",
         "amount": 10000,
         "amount_refunded": 0,
+        "amount_refundable": 10000,
         "currency": "brl",
         "original_amount": 10000,
         "original_currency": "brl",
@@ -54,6 +56,7 @@ Os eventos de pedido são enviados para pedidos criados por `POST /v2/orders`. O
         "status": "paid",
         "amount": 5000,
         "amount_refunded": 0,
+        "amount_refundable": 5000,
         "currency": "brl",
         "original_amount": 5000,
         "original_currency": "brl",
@@ -90,6 +93,7 @@ Os eventos de pedido são enviados para pedidos criados por `POST /v2/orders`. O
     "status": "failed",
     "currency": "brl",
     "amount": 10000,
+    "amount_refunded": 0,
     "original_amount": 10000,
     "original_currency": "brl",
     "payments": [
@@ -99,6 +103,7 @@ Os eventos de pedido são enviados para pedidos criados por `POST /v2/orders`. O
         "status": "failed",
         "amount": 10000,
         "amount_refunded": 0,
+        "amount_refundable": 0,
         "currency": "brl",
         "original_amount": 10000,
         "original_currency": "brl",
@@ -122,7 +127,15 @@ Os eventos de pedido são enviados para pedidos criados por `POST /v2/orders`. O
 </Warning>
 
 <Note>
-  **PIX expirado encerra o pedido.** Em um pedido com vários pagamentos, se o PIX expira sem ser pago, o pedido é encerrado e a autorização do cartão é desfeita. O evento que chega é `order.failed`, e não um evento de cancelamento: a v2 não tem `order.canceled`. Em `GET /v2/orders/{id}` esse pedido aparece como `canceled`. A diferença entre o status e o evento é proposital — nos dois casos a venda não se concretizou.
+  **PIX expirado encerra o pedido.** Em um pedido com vários pagamentos, se o PIX expira sem ser pago, o pedido é encerrado e as autorizações dos cartões são desfeitas. O evento que chega é `order.failed`, e não um evento de cancelamento: a v2 não tem `order.canceled`. Em `GET /v2/orders/{id}` esse pedido aparece como `canceled`. A diferença entre o status e o evento é proposital — nos dois casos a venda não se concretizou. Se a liberação de um cartão demorar na adquirente, o `order.failed` só chega quando ela for concluída, uma única vez.
+</Note>
+
+<Note>
+  **Autorização não capturada encerra o pedido.** Se um pedido em `requires_capture` não for capturado em cerca de 26 horas, as autorizações dos cartões são liberadas e o pedido passa a `canceled`. O evento que chega, uma única vez, é `order.failed`.
+</Note>
+
+<Note>
+  **PIX pago depois do encerramento.** Se o PIX for pago depois que o pedido foi cancelado ou falhou, o valor é devolvido automaticamente ao comprador. O pedido não passa a `paid`, e nenhum `order.paid` ou `charge.paid` é enviado para esse pagamento.
 </Note>
 
 ---
@@ -138,7 +151,7 @@ Os eventos de pedido são enviados para pedidos criados por `POST /v2/orders`. O
 | `failed`             | Falhou                                                        |
 | `canceled`           | Cancelado                                                     |
 | `refunded`           | Estornado                                                     |
-| `partially_refunded` | Estornado parcialmente                                        |
+| `partially_refunded` | Legado: aparece apenas em pedidos antigos. Um estorno parcial mantém o pedido em `paid` |
 | `chargeback`         | Chargeback                                                    |
 
 <Note>

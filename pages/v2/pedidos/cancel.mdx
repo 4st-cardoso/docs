@@ -4,16 +4,55 @@ openapi: "POST /v2/orders/{id}/cancel"
 ---
 
 <Info>
-  Só é aceito quando o pedido está em `requires_capture` ou `requires_action`. Em outro status, a resposta é `422` (`order_not_cancelable`).
+  Só é aceito quando o pedido está em `requires_capture` ou aguardando o pagamento do PIX. Em outro status, a resposta é `422` (`order_not_cancelable`).
 </Info>
 
+<Warning>
+  O status `requires_action` aparece em dois casos, e só um deles aceita o cancelamento. Diferencie pelo campo `next_action.type` do pedido:
+
+  | `next_action.type` | O pedido está aguardando | `/cancel` |
+  |---|---|---|
+  | `pix_display_qr_code` | O pagamento do PIX | Aceito |
+  | `otp_confirmation` | O código de confirmação do antifraude | Recusado com `422` (`order_not_cancelable`) |
+
+  Um pedido aguardando o código ainda não chegou à adquirente, então não há pagamento a liberar. Se o comprador não confirmar o código, nenhum valor é cobrado.
+</Warning>
+
 <Note>
-  O cancelamento desfaz as autorizações de cartão e invalida o QR Code PIX pendente, que deixa de poder ser pago. O pedido fica com `status: "canceled"`.
+  O cancelamento libera **todos** os pagamentos do pedido: desfaz as autorizações de cartão, estorna os pagamentos já capturados e cancela o PIX pendente, que deixa de poder ser pago. O pedido fica com `status: "canceled"`.
 </Note>
+
+<Warning>
+  Se a resposta for `502` (`order_cancel_incomplete`), nem todos os pagamentos foram liberados na adquirente. O pedido **não** foi cancelado e continua aberto. Repita o cancelamento.
+</Warning>
+
+<Warning>
+  Se outra captura, cancelamento ou confirmação do mesmo pedido ainda estiver em andamento, a resposta é `409` (`order_operation_in_progress`). Aguarde alguns instantes e tente de novo.
+</Warning>
 
 <Warning>
   Para devolver o valor de um pedido já pago, use o [estorno da cobrança](/pages/v2/cobrancas/refund).
 </Warning>
+
+```json Resposta (HTTP 422, pedido aguardando o código de confirmação)
+{
+  "error": {
+    "type": "invalid_request_error",
+    "code": "order_not_cancelable",
+    "message": "Este pedido não pode ser cancelado no estado atual."
+  }
+}
+```
+
+```json Resposta (HTTP 502)
+{
+  "error": {
+    "type": "api_error",
+    "code": "order_cancel_incomplete",
+    "message": "A adquirente não liberou todos os pagamentos deste pedido, então ele não foi cancelado. Tente novamente em instantes."
+  }
+}
+```
 
 <Tip>
   Envie o header `Idempotency-Key` para reenviar com segurança. Veja [Idempotência e limites](/pages/v2/start/idempotencia-e-limites).

@@ -8,11 +8,11 @@ openapi: "POST /v2/orders"
 </Warning>
 
 <Info>
-  Envie **um ou mais pagamentos** em `payments`. Um pedido com vários pagamentos é tudo ou nada: se um for recusado, os demais são desfeitos.
+  Envie **um ou mais pagamentos** em `payments`. Um pedido com vários pagamentos aceita um ou mais cartões e no máximo um PIX, precisa ter pelo menos um cartão e não aceita boleto. Ele é tudo ou nada: se um for recusado, os demais são desfeitos. Veja [Pedido com vários pagamentos](/pages/v2/pedidos/reference#pedido-com-vários-pagamentos).
 </Info>
 
 <Note>
-  Sem `capture_method`, um pagamento com cartão usa captura **manual** e o pedido fica em `requires_capture` até você chamar [`/capture`](/pages/v2/pedidos/capture). Com `capture_method: "automatic"`, a venda é direta só quando o pedido tem **um único** pagamento. Em cartão + PIX, o cartão é capturado automaticamente quando o PIX é pago. Veja [Captura](/pages/v2/pedidos/reference#captura).
+  Sem `capture_method`, um pagamento com cartão usa captura **manual** e o pedido fica em `requires_capture` até você chamar [`/capture`](/pages/v2/pedidos/capture). Com vários cartões e sem PIX, todos precisam usar o mesmo `capture_method`: com `automatic`, os cartões são capturados assim que todos forem autorizados. Em cartão + PIX, os cartões são capturados automaticamente quando o PIX é pago, e `capture_method: "manual"` retorna `422` `validation_error`. Veja [Captura](/pages/v2/pedidos/reference#captura).
 </Note>
 
 <Tip>

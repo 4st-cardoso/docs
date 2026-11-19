@@ -4,15 +4,23 @@ openapi: "POST /v2/orders/{id}/capture"
 ---
 
 <Info>
-  Captura todos os pagamentos com cartão autorizados do pedido. Só é aceita quando o pedido está em `requires_capture`. Em outro status, a resposta é `422` (`order_not_capturable`).
+  Captura todos os pagamentos com cartão autorizados do pedido. Só é aceita quando o pedido está em `requires_capture`. Em outro status, a resposta é `422` (`order_not_capturable`). O mesmo código é devolvido quando um pagamento do pedido já foi devolvido (por exemplo, depois de um cancelamento que parou no meio) ou quando o PIX do pedido não está pago.
 </Info>
 
 <Note>
-  Pedidos com cartão + PIX **não** precisam desta rota: o cartão é capturado automaticamente quando o PIX é pago.
+  Pedidos com cartão + PIX **não** precisam desta rota: os cartões são capturados automaticamente quando o PIX é pago. Pedidos com vários cartões, todos com `capture_method: "automatic"`, também não: os cartões são capturados assim que todos forem autorizados.
 </Note>
 
 <Warning>
+  Capture em até cerca de **26 horas**. Depois disso, a 4SeletPay libera as autorizações não capturadas: o pedido passa a `canceled` e o webhook [`order.failed`](/pages/v2/webhooks/events/order) é enviado uma única vez. Uma captura chamada depois disso responde `422` (`order_not_capturable`).
+</Warning>
+
+<Warning>
   Se a adquirente recusar a captura de algum pagamento, os demais são desfeitos e o pedido falha. A resposta é `402` com `status: "failed"` e o motivo em `failure_reason`.
+</Warning>
+
+<Warning>
+  Se outra captura, cancelamento ou confirmação do mesmo pedido ainda estiver em andamento, a resposta é `409` (`order_operation_in_progress`). Aguarde alguns instantes e tente de novo.
 </Warning>
 
 <Tip>

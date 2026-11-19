@@ -13,3 +13,7 @@ openapi: "GET /v1/subscriptions/{subscription_code}/invoices"
 <Tip>
   Filtre por status usando os valores do enum `StatusOrder`: `New`, `Canceled`, `Paid`, `ChargeBack`, `Reversed`, `PartialReversed`, `Reproved`, `Pending`, `Fail`, `Challenged`, `Unprocessed`.
 </Tip>
+
+<Note>
+  Um estorno parcial mantém a fatura em `Paid`. O filtro `PartialReversed` só encontra faturas antigas, que já tinham esse status.
+</Note>

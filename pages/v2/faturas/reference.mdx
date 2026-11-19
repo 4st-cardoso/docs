@@ -33,12 +33,16 @@ Para listar as faturas de uma assinatura, use [`GET /v2/subscriptions/{id}/invoi
 | `failed`             | A cobrança foi recusada. O motivo está em `failure_reason`                     |
 | `canceled`           | A fatura foi cancelada                                                         |
 | `refunded`           | A fatura foi estornada                                                         |
-| `partially_refunded` | A fatura foi estornada parcialmente                                            |
+| `partially_refunded` | Legado: aparece apenas em faturas antigas. Um estorno parcial mantém a fatura em `paid` |
 | `chargeback`         | A fatura sofreu chargeback                                                     |
 
 <Info>
   Enquanto a fatura está em aberto ou recusada, o status reflete a **cobrança mais recente**. Uma fatura `failed` pode receber uma nova cobrança com [Pagar fatura](/pages/v2/faturas/pay) e passar a `processing`, `requires_action` ou `paid`.
 </Info>
+
+<Note>
+  Um estorno parcial, ou um estorno ainda em processamento, mantém a fatura em `paid`. Ela só passa a `refunded` quando a cobrança é estornada por completo. O valor devolvido aparece em `amount_refunded`.
+</Note>
 
 ---
 
@@ -53,6 +57,7 @@ Para listar as faturas de uma assinatura, use [`GET /v2/subscriptions/{id}/invoi
 | `number`         | integer | Número sequencial da fatura na assinatura. A primeira é `1`                        |
 | `status`         | string  | Veja [Status da fatura](#status-da-fatura)                                         |
 | `amount`            | integer | Valor cobrado, em centavos de real, **com** descontos e acréscimos aplicados    |
+| `amount_refunded`   | integer | Total já estornado, em centavos de real (soma dos estornos das cobranças da fatura). `amount` não diminui com o estorno |
 | `currency`          | string  | Sempre `brl`                                                                    |
 | `original_amount`   | integer | Valor da fatura na moeda da assinatura, em centavos. Igual a `amount` em BRL    |
 | `original_currency` | string  | Moeda da assinatura, em minúsculas (`brl`, `usd`)                               |
@@ -139,6 +144,7 @@ Quando a cobrança é PIX e ainda não foi paga:
   "status": "paid",
   "currency": "brl",
   "amount": 9000,
+  "amount_refunded": 0,
   "original_amount": 9000,
   "original_currency": "brl",
   "exchange_rate": null,
@@ -157,6 +163,7 @@ Quando a cobrança é PIX e ainda não foi paga:
       "status": "paid",
       "amount": 9000,
       "amount_refunded": 0,
+      "amount_refundable": 9000,
       "currency": "brl",
       "original_amount": 9000,
       "original_currency": "brl",
