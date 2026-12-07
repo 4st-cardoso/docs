@@ -1,0 +1,16 @@
+---
+title: "Listar fusos horários"
+openapi: "GET /v1/utils/time-zones"
+---
+
+Lista os identificadores de fuso horário aceitos (padrão IANA, como `America/Sao_Paulo`).
+
+<Note>
+  Requer o token de login da v1. Não usa o header `account`. A resposta não usa o envelope das demais rotas da v1: ela traz a lista na chave `times-zones`, com essa grafia.
+</Note>
+
+```json Resposta (HTTP 200)
+{
+  "times-zones": ["Africa/Abidjan", "America/Sao_Paulo", "Europe/Lisbon", "UTC"]
+}
+```

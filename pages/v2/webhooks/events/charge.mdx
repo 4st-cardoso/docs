@@ -16,8 +16,9 @@ Os eventos de cobrança são enviados no formato v2 para as cobranças de pedido
 | `charge.refunded`         | A cobrança foi totalmente estornada               |
 | `charge.partial_refunded` | A cobrança foi parcialmente estornada             |
 | `charge.chargeback`       | A cobrança recebeu chargeback                     |
-| `charge.expired`          | A cobrança expirou (por exemplo, PIX não pago)    |
-| `charge.canceled`         | A cobrança foi cancelada                          |
+| `charge.expired`          | A cobrança expirou (por exemplo, PIX ou boleto não pago) |
+| `charge.canceled`         | A cobrança pendente (PIX ou boleto) foi cancelada: no cancelamento do pedido, na compensação de um pedido com vários pagamentos ou no encerramento de um pedido abandonado. A autorização de cartão desfeita não gera este evento |
+| `charge.underpaid`        | O boleto foi pago com valor menor que o cobrado. **Só no formato v2** |
 
 <Note>
   Em uma **assinatura**, a cobrança paga de uma fatura gera [`invoice.paid`](/pages/v2/webhooks/events/invoice), e não `charge.paid`. O estorno de uma cobrança de fatura gera `charge.refunded` ou `charge.partial_refunded`.
@@ -105,7 +106,8 @@ Diferente dos demais eventos, o `data` dos eventos de cobrança **não** é o ob
 | `card`                         | object \| null | `brand`, `first_six`, `last_four`, `holder_name`, `exp_month` e `exp_year`. `null` quando a cobrança não tem cartão vinculado |
 | `transaction.nsu`              | string \| null | NSU da transação                                                          |
 | `transaction.tid`              | string \| null | TID da transação                                                          |
-| `transaction.acquirer_message` | string \| null | Mensagem retornada pela adquirente, quando houver                         |
+| `transaction.acquirer_message` | string \| null | Texto livre sobre o último acontecimento da cobrança, para exibição. Veja abaixo |
+| `boleto`                       | object         | Só em cobranças de boleto: o mesmo objeto de [O objeto `boleto`](/pages/v2/pedidos/reference#o-objeto-boleto), com `line`, `url`, `due_date`, `amount_paid` e `surcharge_amount`. Ausente nos demais meios |
 
 <Warning>
   O vocabulário do webhook de cobrança é diferente do da API: aqui o método é `credit_card` (na API, `card`). O evento de estorno parcial se chama `charge.partial_refunded`, mas o `data.status` dele é `partially_refunded`, igual ao da API.
@@ -113,6 +115,17 @@ Diferente dos demais eventos, o `data` dos eventos de cobrança **não** é o ob
 
 <Warning>
   Sem cartão vinculado, o webhook envia `"card": null`. Nas respostas da API (`GET /v2/charges/{id}` e `payments[]` de pedidos e faturas), a chave `card` não aparece. Trate os dois casos no seu código. O `id` do cartão não é enviado.
+</Warning>
+
+<Warning>
+  `transaction.acquirer_message` é **texto livre para exibição**, no idioma da plataforma. Ele pode mudar sem aviso: nunca use esse campo para tomar decisões. Para isso, use o `type` do evento e o `data.status`. Exemplos do que ele traz:
+
+  | Momento | Exemplo |
+  |---|---|
+  | PIX ou boleto criado ou pendente | `PIX gerado`, `Boleto gerado` |
+  | Recusa sem detalhe da adquirente | `A adquirente não informou detalhes` |
+  | Depois de um cancelamento | `Cancelada pela API: Pendente -> Cancelada` |
+  | Cartão | A mensagem devolvida pela adquirente |
 </Warning>
 
 ### Status da cobrança no webhook
@@ -133,3 +146,67 @@ Diferente dos demais eventos, o `data` dos eventos de cobrança **não** é o ob
 | `refund_processing`  | Estorno solicitado, aguardando a confirmação da adquirente |
 | `partially_refunded` | Parcialmente estornada                |
 | `chargeback`       | Chargeback                            |
+
+---
+
+## Cobrança paga a menos
+
+O evento `charge.underpaid` avisa que um **boleto** foi pago com valor **menor** que o cobrado. Ele só existe no formato v2: cobranças de recursos criados pela v1 não o recebem.
+
+O pagamento a menos não é considerado. A cobrança falha e o pedido é encerrado. Os eventos chegam nesta ordem:
+
+1. `charge.underpaid`, uma única vez, com `data.status: "failed"` e o valor recebido em `data.boleto.amount_paid`.
+2. `charge.failed` da mesma cobrança.
+3. `order.failed` do pedido. Em `GET /v2/orders/{id}`, esse pedido aparece como `canceled`.
+
+```json charge.underpaid
+{
+  "id": "hook_Pq4Wz8Rt2Yx6Ub1n",
+  "type": "charge.underpaid",
+  "webhook_version": "v2",
+  "created_at": "2026-12-01T13:20:00Z",
+  "data": {
+    "id": "7c6b5a4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d",
+    "code": "cha_Ls7Hd2Qx9Fk4Wm1Z",
+    "status": "failed",
+    "amount": 19700,
+    "amount_refunded": 0,
+    "currency": "brl",
+    "original_amount": 19700,
+    "original_currency": "brl",
+    "exchange_rate": null,
+    "payment_method": "boleto",
+    "installments": 1,
+    "created_at": "2026-11-27T12:00:00Z",
+    "order": {
+      "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "code": "ord_Qm3Tz8Kw1Vb6Np4R",
+      "external_reference": null
+    },
+    "customer": {
+      "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+      "code": "cli_def456",
+      "name": "Maria Santos",
+      "email": "maria@exemplo.com.br"
+    },
+    "card": null,
+    "transaction": { "nsu": null, "tid": null, "acquirer_message": null },
+    "boleto": {
+      "line": "00190.00009 01234.567890 12345.678901 1 00000000019700",
+      "barcode": "00191000000000197000000001234567890123456789",
+      "barcode_url": "https://...",
+      "url": "https://...",
+      "due_date": "2026-11-30",
+      "payable_after_due_days": 5,
+      "interest": null,
+      "fine": null,
+      "amount_paid": 15000,
+      "surcharge_amount": 0
+    }
+  }
+}
+```
+
+<Note>
+  Para receber o `charge.underpaid`, selecione o evento no endpoint de webhook. Um boleto pago **a mais** (por exemplo, com juros e multa) não gera esse evento: a cobrança fica paga e o acréscimo aparece em `data.boleto.surcharge_amount`.
+</Note>

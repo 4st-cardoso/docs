@@ -82,13 +82,40 @@ Este guia mostra a ordem das chamadas e o que fazer com cada resposta. Os detalh
 
 ---
 
+## Boleto
+
+```json POST /v2/orders
+{
+  "currency": "BRL",
+  "customer": {
+    "name": "...", "email": "...",
+    "phone": { "ddi": "55", "ddd": "11", "number": "999998888" },
+    "document": { "type": "cpf", "number": "12345678909" },
+    "address": { "zip_code": "01310100", "street": "...", "number": "100", "neighborhood": "...", "city": "São Paulo", "state": "SP" }
+  },
+  "items": [{ "code": "curso", "description": "Curso", "quantity": 1, "amount": 19700 }],
+  "payments": [{ "type": "boleto", "amount": 19700, "boleto": { "due_days": 3 } }]
+}
+```
+
+- O boleto é o **único** pagamento do pedido, só em `BRL`, com CPF/CNPJ e endereço completo.
+- A resposta vem em `requires_action` com `next_action.type: "boleto_display_details"`. Envie ao comprador `next_action.boleto.line` (linha digitável) e `next_action.boleto.url` (PDF).
+- O boleto pode ser pago até `payable_after_due_days` dias depois do vencimento (padrão `5`). Juros e multa são opcionais, em `boleto.interest` e `boleto.fine`.
+- Libere o acesso no `order.paid`. Sem pagamento no prazo, chegam `charge.expired` e `order.failed` com `failure_reason.code: "boleto_expired"`.
+- Pago a menos: chegam `charge.underpaid`, `charge.failed` e `order.failed`, e o pedido não é pago.
+- Boleto não tem estorno pela API.
+
+Veja todas as regras em [Boleto](/pages/v2/pedidos/reference#boleto).
+
+---
+
 ## Assinatura
 
 ```json POST /v2/subscriptions
 {
   "code": "assinatura-123",
-  "interval": "day",
-  "interval_count": 30,
+  "interval": "month",
+  "interval_count": 1,
   "customer": {
     "name": "...", "email": "...",
     "phone": { "ddi": 55, "ddd": 11, "number": "999998888" },
@@ -100,10 +127,13 @@ Este guia mostra a ordem das chamadas e o que fazer com cada resposta. Os detalh
 }
 ```
 
-- Não existe mês de calendário: "mensal" é `day` × 30 e "anual" é `day` × 365. Para fixar o dia, ajuste com [`next-billing-date`](/pages/v2/assinaturas/next-billing-date).
+- Para cobrar todo mês no mesmo dia, use `interval: "month"`; para todo ano, `interval: "year"`. Com `day` × 30, a data desliza em relação ao calendário. Para mudar o dia, use [`next-billing-date`](/pages/v2/assinaturas/next-billing-date).
 - Na assinatura, `customer.document` e `items[].code` são obrigatórios.
 - A primeira fatura vem em `latest_invoice`. Trate o `status` dela como o de um pedido; o código de verificação da fatura vai em [`POST /v2/invoices/{id}/confirm`](/pages/v2/faturas/confirm).
 - No PIX, cada ciclo gera uma fatura com um QR code novo, entregue no `invoice.created`. Envie esse QR code ao seu cliente.
+- No boleto (`payment.type: "boleto"`), o boleto de cada renovação vence no dia do ciclo e chega no `invoice.created`. Ele é emitido 2 dias úteis antes do ciclo, ou `payment.boleto.issue_days_before_due` dias corridos antes. Veja [Assinatura com boleto](/pages/v2/assinaturas/reference#assinatura-com-boleto).
+- Escolha na criação o que acontece quando as tentativas se esgotam, com `payment_failure_behavior`: `cancel` (padrão), `suspend` ou `keep_billing`. Veja [Falha de pagamento](/pages/v2/assinaturas/reference#falha-de-pagamento).
+- Para vender em N cobranças, use `installment_plan: true` com `max_invoices: N`. Veja [Venda parcelada](/pages/v2/assinaturas/reference#venda-parcelada).
 
 | Momento | Evento |
 |---|---|
@@ -111,12 +141,12 @@ Este guia mostra a ordem das chamadas e o que fazer com cada resposta. Os detalh
 | Renovação gerada | `invoice.created` |
 | Renovação paga | `invoice.paid` |
 | Renovação recusada | `invoice.failed` + `subscription.delayed` |
-| Quitada depois do atraso | `subscription.regularized` |
-| Tentativas esgotadas | `subscription.canceled`, ou `subscription.suspended` com `max_invoices` |
+| Quitada depois do atraso | `subscription.regularized` (com `keep_billing`, só quando não resta fatura vencida) |
+| Tentativas esgotadas | `subscription.canceled` com `cancel`, ou `subscription.suspended` com `suspend` e `keep_billing` |
 | Todas as faturas pagas | `subscription.completed` |
 
 - Uma renovação recusada é cobrada de novo uma vez por dia, até 3 tentativas. Para o cliente quitar antes, use [`POST /v2/invoices/{id}/pay`](/pages/v2/faturas/pay).
-- O cancelamento ([`POST /v2/subscriptions/{id}/cancel`](/pages/v2/assinaturas/cancel)) é imediato. Se o seu produto mantém o acesso até o fim do período pago, guarde essa data antes.
+- O cancelamento ([`POST /v2/subscriptions/{id}/cancel`](/pages/v2/assinaturas/cancel)) é imediato. Para manter o acesso até o fim do período pago, envie `at_period_end: true`: a assinatura é cancelada na data da próxima cobrança, e você pode desfazer o agendamento até lá com [`DELETE /v2/subscriptions/{id}/cancel`](/pages/v2/assinaturas/revoke-cancel).
 
 ---
 

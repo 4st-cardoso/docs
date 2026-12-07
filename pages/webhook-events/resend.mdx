@@ -1,0 +1,16 @@
+---
+title: "Reenviar entrega de webhook"
+openapi: "POST /v1/webhook-events/{code}/resend"
+---
+
+Envia de novo uma entrega de webhook, com o mesmo corpo, para o mesmo endpoint.
+
+<Note>
+  Requer o token de login e o header `account`. O `code` é o identificador da entrega (`hook_...`), o mesmo `id` do envelope do webhook e o `code` de [Listar entregas](/pages/webhook-events/list).
+</Note>
+
+| Status | Significado |
+|--------|-------------|
+| `200`  | O seu endpoint confirmou o recebimento |
+| `400`  | O reenvio foi feito, mas o seu endpoint não respondeu `2xx` |
+| `404`  | A entrega não existe ou não é desta conta |

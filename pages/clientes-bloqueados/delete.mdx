@@ -1,0 +1,35 @@
+---
+title: "Remover bloqueios"
+openapi: "DELETE /v1/blocked-clients"
+---
+
+Remove bloqueios pelo `id`, em qualquer conta em que você tem permissão.
+
+| Campo | Tipo  | Req. | Descrição |
+|-------|-------|------|-----------|
+| `ids` | array | Sim  | `id`s (UUID) dos bloqueios, como vêm em [Listar clientes bloqueados](/pages/clientes-bloqueados/list) |
+
+```json Resposta (HTTP 200)
+{
+  "mensagem": "1 cliente(s) bloqueado(s) removido(s). 1 não foi(foram) removido(s); veja not_removed para o motivo de cada id.",
+  "erro": false,
+  "data": {
+    "removed": ["3f2e1d0c-9b8a-4c7d-8e6f-5a4b3c2d1e0f"],
+    "not_removed": [
+      {
+        "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+        "reason": "permanent_block",
+        "message": "Bloqueio permanente: só pode ser removido pelo painel, com uma pessoa por trás da decisão."
+      }
+    ]
+  }
+}
+```
+
+| `reason`                 | Significado |
+|--------------------------|-------------|
+| `permanent_block`        | Bloqueio permanente ou por chargeback. Só pode ser removido pelo dashboard |
+| `not_found_or_forbidden` | O bloqueio não existe nas contas em que você tem permissão |
+
+- Quando pelo menos um bloqueio é removido, a resposta é `200` e lista os demais em `not_removed`.
+- Quando nenhum é removido, a resposta é `422`, com o mesmo `data`.

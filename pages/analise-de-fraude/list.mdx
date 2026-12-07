@@ -1,0 +1,32 @@
+---
+title: "Listar análises"
+openapi: "GET /v1/fraud/risk-analyses"
+---
+
+Lista as análises de risco da conta, da mais recente para a mais antiga.
+
+<Warning>
+  Esta rota usa a sua **chave de API (secret key)**, **não** o token de login (JWT) das demais rotas da v1. Envie `Authorization: Bearer sk_...`.
+</Warning>
+
+| Parâmetro            | Tipo    | Descrição |
+|----------------------|---------|-----------|
+| `status`             | string  | `completed`, `unavailable` ou `failed` |
+| `risk_level`         | string  | `low`, `medium` ou `high` |
+| `external_reference` | string  | Só as análises com esta referência |
+| `start_date`         | date    | Criadas a partir desta data |
+| `end_date`           | date    | Criadas até esta data |
+| `per_page`           | integer | Itens por página. Padrão `25`, máximo `100` |
+| `page`               | integer | Página. Padrão `1` |
+
+```json Resposta (HTTP 200)
+{
+  "object": "list",
+  "data": [ { "object": "risk_analysis", "id": "fan_a1b2c3d4e5f6g7h8", "status": "completed", "risk_level": "low", "...": "..." } ],
+  "page": 1,
+  "per_page": 25,
+  "total": 1
+}
+```
+
+Cada item de `data` é o mesmo objeto devolvido por [Analisar risco](/pages/analise-de-fraude/create). Veja os campos em [O que você recebe](/pages/analise-de-fraude/reference#o-que-você-recebe).

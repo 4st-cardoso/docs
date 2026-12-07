@@ -108,6 +108,7 @@ Um `402` **não** é erro de requisição. Ele indica que o pagamento foi proces
 | `invalid_request`    | A adquirente recusou a requisição como inválida      |
 | `acquirer_error`     | Falha da adquirente ao processar o pagamento         |
 | `processing_error`   | Erro ao processar o pagamento                        |
+| `boleto_expired`     | O boleto expirou sem pagamento. Aparece no `failure_reason` do pedido ou da fatura e no `order.failed`, não em uma resposta `402` |
 
 As rotas que podem responder `402` são: `POST /v2/orders`, `POST /v2/orders/{id}/capture`, `POST /v2/orders/{id}/confirm`, `POST /v2/subscriptions`, `POST /v2/invoices/{id}/pay` e `POST /v2/invoices/{id}/confirm`.
 
@@ -150,6 +151,10 @@ Estes erros trazem `customer_message` para exibir ao pagador.
 | `idempotency_key_in_use` | Uma requisição com a mesma `Idempotency-Key` ainda está em andamento   |
 | `external_reference_already_used` | A `external_reference` já está em outro pedido (`POST /v2/orders`) ou em outra assinatura (`POST /v2/subscriptions`) da conta. Tipo `invalid_request_error`, `param` `external_reference`. Nada é criado |
 | `order_operation_in_progress` | Outra captura, cancelamento ou confirmação do mesmo pedido ainda está em andamento (`/capture`, `/cancel` e `/confirm` de `/v2/orders/{id}`). Tipo `invalid_request_error`. Tente de novo em instantes |
+| `order_paid_during_cancellation` | Um pagamento pendente do pedido foi pago durante o cancelamento (`POST /v2/orders/{id}/cancel`). O pedido **não** foi cancelado. Consulte o pedido antes de tentar de novo |
+| `invoice_already_paid` | A fatura já foi paga (`POST /v2/invoices/{id}/pay`) |
+| `invoice_operation_in_progress` | `POST /v2/invoices/{id}/pay`: a assinatura está sendo cobrada naquele instante, ou há uma tentativa de cartão da fatura ainda em andamento (até 24 h; com código de verificação, só enquanto o código for válido). Tente de novo em instantes |
+| `subscription_billing_in_progress` | A assinatura com boleto está sendo cobrada neste momento (cancelamento no fim do período, troca de meio de pagamento ou de data). Tente de novo em instantes |
 
 ### `422` — Não processável
 
@@ -174,7 +179,27 @@ Estes erros trazem `customer_message` para exibir ao pagador.
 | `amount_too_large`                       | O valor do estorno é maior que o saldo estornável                               |
 | `amount_too_small`                       | O estorno parcial é menor que o mínimo de 100 centavos                          |
 | `refund_not_supported`                   | A adquirente da cobrança não suporta este estorno                               |
+| `boleto_refund_not_supported`            | Cobranças de boleto não podem ser estornadas pela API                           |
+| `boleto_late_fee_outside_window`         | Juros ou multa do boleto começam depois de `payable_after_due_days` (veja `param`) |
+| `boleto_acquirer_unavailable`            | Nenhuma adquirente habilitada na conta emite boleto                             |
+| `boleto_payer_incomplete`                | Boleto em assinatura ou fatura: o cliente não tem CPF/CNPJ ou endereço completo |
+| `boleto_currency_not_supported`          | Boleto em assinatura ou fatura: a assinatura não é em BRL                       |
+| `boleto_subscription_not_v2`             | Boleto em assinatura ou fatura: a assinatura foi criada pela API v1             |
+| `boleto_issue_days_invalid`              | `payment.boleto.issue_days_before_due` fora de `1` a `30`, ou somado a `payable_after_due_days` não é menor que o ciclo da assinatura |
+| `installment_plan_requires_max_invoices` | `installment_plan: true` sem `max_invoices`                                     |
+| `installment_plan_requires_single_installment` | `installment_plan: true` com mais de uma parcela no cartão                |
+| `payment_failure_behavior_requires_max_invoices` | `payment_failure_behavior: "keep_billing"` sem `max_invoices`           |
 | `subscription_not_cancelable`            | A assinatura não pode ser cancelada no status atual                             |
+| `subscription_cancel_not_scheduled`      | `DELETE /v2/subscriptions/{id}/cancel`: não há cancelamento agendado que ainda possa ser desfeito |
+| `subscription_not_editable`              | Os itens da assinatura não podem ser alterados no status atual                  |
+| `subscription_not_migrated`              | A assinatura ainda não aceita esta operação pela API                            |
+| `subscription_has_fixed_split`           | A assinatura tem split em valor fixo, que não permite mudar valor, quantidade ou itens. Use split em `percentage` |
+| `subscription_item_already_exists`       | Já existe um item com esse `code` na assinatura, inclusive cancelado            |
+| `interval_not_aligned`                   | O ciclo do item não é igual nem múltiplo do ciclo da assinatura                 |
+| `subscription_not_adjustable`            | A assinatura não aceita descontos ou acréscimos no status atual                 |
+| `adjustment_item_not_found`              | O `item_code` não corresponde a um item ativo da assinatura                     |
+| `split_not_combinable_with_adjustments`  | A assinatura tem split em valor fixo, que não aceita descontos nem acréscimos   |
+| `subscription_no_upcoming_invoice`       | `GET /v2/subscriptions/{id}/upcoming-invoice`: a assinatura não vai cobrar mais nada |
 | `subscription_not_updatable`             | O meio de pagamento da assinatura não pode ser alterado no status atual         |
 | `billing_date_not_updatable`             | A data da próxima cobrança não pode ser alterada agora                          |
 | `invoice_not_payable`                    | A fatura não pode ser paga no status atual                                      |
@@ -200,6 +225,9 @@ Estes erros trazem o header `Retry-After` com os segundos até a próxima tentat
 | `500`  | `internal_error` | `api_error` | Erro inesperado. Tente novamente mais tarde            |
 | `502`  | `refund_failed`  | `api_error` | A adquirente não aceitou o estorno. Tente mais tarde   |
 | `502`  | `order_cancel_incomplete` | `api_error` | O cancelamento não liberou todos os pagamentos do pedido na adquirente. O pedido **não** foi cancelado e continua aberto. Repita o cancelamento |
+| `502`  | `subscription_boleto_not_canceled` | `api_error` | A adquirente não cancelou o boleto já emitido para o próximo ciclo. A assinatura **não** foi alterada. Tente de novo em instantes |
+| `502`  | `subscription_charges_not_canceled` | `api_error` | A adquirente recusou cancelar uma cobrança pendente da assinatura. Nada foi cancelado. Tente de novo ou envie `cancel_pending_charges: false` |
+| `502`  | `invoice_boleto_not_canceled` | `api_error` | A adquirente não cancelou o boleto pendente da fatura. Nenhuma cobrança nova foi criada. Tente de novo em instantes |
 
 ---
 

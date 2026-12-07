@@ -76,6 +76,7 @@ O mesmo endpoint pode receber os dois formatos. Use o campo `webhook_version` pa
 |----------------------------|-------------------------------------------------------------|
 | `order.paid`               | Todos os pagamentos do pedido foram confirmados             |
 | `order.failed`             | O pedido falhou                                             |
+| `order.canceled`           | O pedido foi cancelado por você (API ou dashboard). Só v2   |
 | `order.refunded`           | O pedido foi estornado                                      |
 | `order.chargeback`         | O pedido recebeu chargeback                                 |
 | `charge.created`           | A cobrança foi criada                                       |
@@ -86,20 +87,22 @@ O mesmo endpoint pode receber os dois formatos. Use o campo `webhook_version` pa
 | `charge.refunded`          | A cobrança foi totalmente estornada                         |
 | `charge.partial_refunded`  | A cobrança foi parcialmente estornada                       |
 | `charge.chargeback`        | A cobrança recebeu chargeback                               |
-| `charge.expired`           | A cobrança expirou (por exemplo, PIX não pago)              |
+| `charge.expired`           | A cobrança expirou (por exemplo, PIX ou boleto não pago)    |
 | `charge.canceled`          | A cobrança foi cancelada                                    |
+| `charge.underpaid`         | O boleto foi pago com valor menor que o cobrado (só v2)     |
 | `subscription.canceled`    | A assinatura foi cancelada                                  |
 | `subscription.delayed`     | Uma cobrança da assinatura falhou e ela ficou em atraso     |
 | `subscription.regularized` | A assinatura em atraso foi paga                             |
 | `subscription.suspended`   | A assinatura foi suspensa                                   |
-| `subscription.completed`   | A assinatura pagou a última fatura prevista                 |
+| `subscription.completed`   | A assinatura pagou todas as faturas previstas               |
+| `subscription.updated`     | Você alterou a assinatura pela API. Só v2                   |
 | `invoice.created`          | Uma fatura de renovação foi gerada                          |
 | `invoice.paid`             | A fatura foi paga                                           |
 | `invoice.failed`           | A cobrança da fatura falhou                                 |
 
 <CardGroup cols={2}>
   <Card title="Pedidos" icon="receipt" href="/pages/v2/webhooks/events/order">
-    `order.paid`, `order.failed`, `order.refunded`, `order.chargeback`
+    `order.paid`, `order.failed`, `order.canceled`, `order.refunded`, `order.chargeback`
   </Card>
   <Card title="Cobranças" icon="money-bill" href="/pages/v2/webhooks/events/charge">
     `charge.*`

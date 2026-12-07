@@ -15,6 +15,10 @@ openapi: "POST /v2/orders"
   Sem `capture_method`, um pagamento com cartão usa captura **manual** e o pedido fica em `requires_capture` até você chamar [`/capture`](/pages/v2/pedidos/capture). Com vários cartões e sem PIX, todos precisam usar o mesmo `capture_method`: com `automatic`, os cartões são capturados assim que todos forem autorizados. Em cartão + PIX, os cartões são capturados automaticamente quando o PIX é pago, e `capture_method: "manual"` retorna `422` `validation_error`. Veja [Captura](/pages/v2/pedidos/reference#captura).
 </Note>
 
+<Info>
+  Para cobrar por **boleto**, envie um único pagamento com `type: "boleto"`, `currency: "BRL"`, `customer.document` (CPF ou CNPJ) e o endereço completo em `customer.address`. O pedido volta em `requires_action`, com a linha digitável e o PDF em `next_action`. Veja [Boleto](/pages/v2/pedidos/reference#boleto).
+</Info>
+
 <Tip>
   Para cobrar um cartão salvo, envie `card.token` com o `id` do [cartão](/pages/v2/cartoes/reference) no lugar dos dados do cartão.
 </Tip>

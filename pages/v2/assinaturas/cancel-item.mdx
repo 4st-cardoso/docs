@@ -1,0 +1,31 @@
+---
+title: "Cancelar item da assinatura"
+openapi: "DELETE /v2/subscriptions/{id}/items/{code}"
+---
+
+Remove um item ativo da assinatura pelo `code`. As próximas faturas deixam de cobrá-lo.
+
+<Info>
+  Uma fatura já criada mantém o item. Só as faturas seguintes deixam de cobrá-lo.
+</Info>
+
+<Warning>
+  Cancelar o **último** item ativo cancela a assinatura, porque não sobra nada a cobrar. Ela fica `canceled`, com `cancellation_details` = `{ "reason": "items_canceled", "source": "api" }`, e chega o webhook [`subscription.canceled`](/pages/v2/webhooks/events/subscription).
+</Warning>
+
+<Note>
+  Nos demais casos, a resposta traz a assinatura atualizada e chega o webhook [`subscription.updated`](/pages/v2/webhooks/events/subscription). Os descontos e acréscimos ligados ao item cancelado são removidos.
+</Note>
+
+## Erros específicos
+
+| Status | `code`                         | Quando acontece |
+|--------|--------------------------------|-----------------|
+| `404`  | `resource_missing`             | A assinatura não existe, ou não tem um item ativo com esse `code` |
+| `422`  | `subscription_not_editable`    | A assinatura não está em andamento, em atraso ou suspensa |
+| `422`  | `subscription_not_migrated`    | A assinatura ainda não aceita esta operação pela API |
+| `422`  | `subscription_has_fixed_split` | A assinatura tem split em valor fixo e o item não é o último. Use split em `percentage` |
+
+<Tip>
+  Envie o header `Idempotency-Key` para reenviar com segurança. Veja [Idempotência e limites](/pages/v2/start/idempotencia-e-limites).
+</Tip>

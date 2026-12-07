@@ -1,0 +1,60 @@
+---
+title: "Consultar próxima fatura"
+openapi: "GET /v2/subscriptions/{id}/upcoming-invoice"
+---
+
+Mostra uma prévia da próxima fatura que a assinatura vai gerar, depois de qualquer fatura ainda em aberto. **Nada é cobrado nem criado.**
+
+```json Resposta (HTTP 200)
+{
+  "object": "upcoming_invoice",
+  "subscription": "sub_4Hn8Qw2Rt6Yp1Zx3",
+  "subscription_external_reference": "assinatura-2048",
+  "number": 4,
+  "billing_at": "2026-12-15T00:00:00-03:00",
+  "currency": "brl",
+  "amount": 13400,
+  "items": [
+    { "code": "curso", "description": "Curso", "quantity": 1, "amount": 5000, "amount_total": 5000, "period_start": "2026-12-15T00:00:00-03:00", "period_end": "2027-01-15T00:00:00-03:00" },
+    { "code": "plataforma", "description": "Plataforma", "quantity": 2, "amount": 4500, "amount_total": 9000, "period_start": "2026-12-15T00:00:00-03:00", "period_end": "2027-03-15T00:00:00-03:00" }
+  ],
+  "discounts": [
+    { "type": "percentage", "value": 10, "invoice_number": null, "item_code": "plataforma", "amount_applied": 900 }
+  ],
+  "increments": [
+    { "type": "fixed", "value": 300, "invoice_number": null, "item_code": null, "amount_applied": 300 }
+  ]
+}
+```
+
+| Campo                             | Tipo    | Descrição |
+|-----------------------------------|---------|-----------|
+| `object`                          | string  | Sempre `upcoming_invoice` |
+| `subscription`                    | string  | `id` da assinatura |
+| `subscription_external_reference` | string \| null | Referência externa da assinatura |
+| `number`                          | integer | Número que a fatura terá na assinatura |
+| `billing_at`                      | string  | Data prevista da cobrança (ISO 8601) |
+| `currency`                        | string  | Moeda da assinatura, em minúsculas |
+| `amount`                          | integer | Valor previsto, em centavos, com descontos e acréscimos |
+| `items`                           | array   | Só os itens que vencem nessa fatura: `code`, `description`, `quantity`, `amount` (unitário), `amount_total`, `period_start` e `period_end` |
+| `discounts` e `increments`        | array   | Os ajustes que valem nessa fatura: `type`, `value`, `invoice_number`, `item_code` e `amount_applied` (valor efetivo, em centavos) |
+
+<Warning>
+  É uma **prévia**. Os valores ficam na moeda da assinatura: numa assinatura em moeda estrangeira, a conversão para real só acontece na cobrança. Mudanças feitas antes da data, como itens, ajustes ou data da próxima cobrança, mudam a fatura real.
+</Warning>
+
+## Erros específicos
+
+| Status | `code`                             | Quando acontece |
+|--------|------------------------------------|-----------------|
+| `404`  | `resource_missing`                 | A assinatura não existe ou é de outra conta |
+| `422`  | `subscription_no_upcoming_invoice` | Nada mais será cobrado: a assinatura não está em andamento (por exemplo, `suspended` sem `keep_billing`, `canceled` ou `completed`), não tem próxima cobrança, ou tem um cancelamento agendado |
+| `422`  | `subscription_not_migrated`        | A assinatura ainda não aceita esta operação pela API |
+
+<Note>
+  Com `payment_failure_behavior: "keep_billing"`, uma assinatura `suspended` continua tendo próxima fatura enquanto houver fatura a emitir. Veja [Falha de pagamento](/pages/v2/assinaturas/reference#falha-de-pagamento).
+</Note>
+
+<Info>
+  A prévia mostra só a próxima fatura **nova** do ciclo, nunca a nova tentativa de uma fatura atrasada. Quando não há mais fatura nova a emitir (por exemplo, depois que a última fatura de uma assinatura `keep_billing` passou adiante), a resposta é `422` (`subscription_no_upcoming_invoice`), mesmo que ainda haja faturas atrasadas para cobrar de novo.
+</Info>

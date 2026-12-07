@@ -1,0 +1,39 @@
+---
+title: "Obter link de validação"
+openapi: "POST /v1/recipients/{receiverCode}/kyc-link"
+---
+
+<Note>
+  Requer o token de login no header `Authorization` e o header `account` com o código da conta. O recebedor é identificado pelo `receiverCode` na URL. A rota não tem corpo.
+</Note>
+
+Retorna o link de validação de identidade do recebedor, um por adquirente que exige a validação. Use esta rota para obter o link ativo ou gerar um novo quando o anterior expirou.
+
+- Se já existe um link ativo e dentro da validade, ele é devolvido com `reused: true`.
+- Senão, um novo link é gerado e devolvido com `reused: false`.
+- Uma adquirente só entra na lista se o recebedor já está cadastrado nela, ela exige validação de identidade e a validação ainda não foi aprovada.
+
+<Info>
+  Quando nenhuma adquirente se encaixa, a resposta é `200` com `data.links` vazio.
+</Info>
+
+## Objeto do link
+
+| Campo        | Tipo    | Descrição                                                   |
+|--------------|---------|-------------------------------------------------------------|
+| `id`         | string  | Identificador do link                                       |
+| `url`        | string  | Link que o recebedor abre para validar a identidade         |
+| `status`     | string  | `active`                                                    |
+| `expires_at` | string  | Validade do link (ISO 8601), ou `null`                      |
+| `reused`     | boolean | `true` quando o link já existia, `false` quando foi gerado agora |
+
+<Tip>
+  O resultado da validação chega por webhook: `receiver.kyc_validation_under_review`, `receiver.kyc_validation_approved` ou `receiver.kyc_validation_rejected`. Veja [Webhooks](/pages/recebedores/reference#webhooks).
+</Tip>
+
+## Erros específicos
+
+| Status | Quando acontece                                                                       |
+|--------|---------------------------------------------------------------------------------------|
+| `400`  | Nenhum link pôde ser gerado. `mensagenserro` traz o motivo informado pela adquirente  |
+| `404`  | O recebedor não existe ou é de outra conta                                            |

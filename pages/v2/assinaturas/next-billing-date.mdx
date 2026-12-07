@@ -18,3 +18,7 @@ openapi: "PUT /v2/subscriptions/{id}/next-billing-date"
 <Note>
   A assinatura precisa estar em andamento (`scheduled` ou `active`) e **sem fatura em andamento** (pendente, autorizada ou aguardando ação). Em qualquer outro caso, incluindo `past_due` e `suspended`, a resposta é `422` (`billing_date_not_updatable`).
 </Note>
+
+<Warning>
+  **Assinatura com boleto:** um boleto já emitido para o próximo ciclo e ainda não pago é cancelado antes da troca de data. Se a adquirente não cancelar, a data não muda e a resposta é `502` (`subscription_boleto_not_canceled`). Durante a emissão de uma renovação, a resposta é `409` (`subscription_billing_in_progress`). Veja [Alterações com boleto já emitido](/pages/v2/assinaturas/reference#alterações-com-boleto-já-emitido).
+</Warning>

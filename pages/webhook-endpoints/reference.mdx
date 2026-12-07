@@ -56,6 +56,7 @@ Ao criar ou atualizar um endpoint, informe no campo `events` os eventos que dese
 | `order.paid`         | Pedido totalmente pago                                           | `v2`       |
 | `order.failed`       | Pedido falhou e nenhuma cobrança foi concluída                   | `v1` e `v2` |
 | `order.refunded`     | Todas as cobranças do pedido foram estornadas                    | `v2`       |
+| `order.canceled`     | Pedido cancelado por você (API ou dashboard)                     | `v2`       |
 | `order.chargeback`   | Pedido sofreu chargeback                                         | `v2`       |
 | `order.challenged`   | Pedido entrou em contestação pelo antifraude                     | `v1`       |
 | `order.unprocessed`  | Pedido bloqueado antes do processamento                          | `v1`       |
@@ -74,6 +75,7 @@ Ao criar ou atualizar um endpoint, informe no campo `events` os eventos que dese
 | `charge.chargeback`         | Cobrança sofreu chargeback                       | `v2`    |
 | `charge.expired`            | Cobrança expirou sem pagamento                   | `v1` e `v2` |
 | `charge.canceled`           | Cobrança cancelada                               | `v1` e `v2` |
+| `charge.underpaid`          | Boleto pago com valor menor que o cobrado        | `v2`    |
 
 ### Assinaturas
 
@@ -84,6 +86,7 @@ Ao criar ou atualizar um endpoint, informe no campo `events` os eventos que dese
 | `subscription.regularized`    | Assinatura em atraso regularizada      | `v1` e `v2` |
 | `subscription.suspended`      | Assinatura suspensa depois de esgotar as tentativas de cobrança | `v1` e `v2` |
 | `subscription.completed`      | Todas as faturas previstas (`max_invoices`) foram pagas | `v2`    |
+| `subscription.updated`        | Assinatura alterada pela API (meio de pagamento, data, itens, descontos, acréscimos ou cancelamento agendado) | `v2`    |
 
 ### Faturas
 

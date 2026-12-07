@@ -81,10 +81,18 @@
                   "pages/v2/assinaturas/create",
                   "pages/v2/assinaturas/get",
                   "pages/v2/assinaturas/cancel",
+                  "pages/v2/assinaturas/revoke-cancel",
                   "pages/v2/assinaturas/payment-method",
+                  "pages/v2/assinaturas/add-item",
                   "pages/v2/assinaturas/update-item",
+                  "pages/v2/assinaturas/cancel-item",
                   "pages/v2/assinaturas/next-billing-date",
-                  "pages/v2/assinaturas/invoices"
+                  "pages/v2/assinaturas/invoices",
+                  "pages/v2/assinaturas/upcoming-invoice",
+                  "pages/v2/assinaturas/add-discount",
+                  "pages/v2/assinaturas/remove-discount",
+                  "pages/v2/assinaturas/add-increment",
+                  "pages/v2/assinaturas/remove-increment"
                 ]
               },
               {
@@ -119,7 +127,21 @@
                 "pages": [
                   "pages/analise-de-fraude/reference",
                   "pages/analise-de-fraude/create",
+                  "pages/analise-de-fraude/list",
+                  "pages/analise-de-fraude/get",
                   "pages/analise-de-fraude/dados-de-teste"
+                ]
+              },
+              {
+                "group": "Recebedores",
+                "pages": [
+                  "pages/recebedores/reference",
+                  "pages/recebedores/create",
+                  "pages/recebedores/bank-data-create",
+                  "pages/recebedores/bank-data-list",
+                  "pages/recebedores/bank-data-update",
+                  "pages/recebedores/bank-data-delete",
+                  "pages/recebedores/kyc-link"
                 ]
               }
             ]
@@ -201,6 +223,7 @@
                 "group": "Pedidos",
                 "pages": [
                   "pages/pedidos/reference",
+                  "pages/pedidos/list",
                   "pages/pedidos/confirmations",
                   "pages/pedidos/verify",
                   "pages/pedidos/resend"
@@ -254,6 +277,8 @@
                 "pages": [
                   "pages/analise-de-fraude/reference",
                   "pages/analise-de-fraude/create",
+                  "pages/analise-de-fraude/list",
+                  "pages/analise-de-fraude/get",
                   "pages/analise-de-fraude/dados-de-teste"
                 ]
               },
@@ -264,7 +289,42 @@
                   "pages/webhook-endpoints/create",
                   "pages/webhook-endpoints/list",
                   "pages/webhook-endpoints/update",
-                  "pages/webhook-endpoints/delete"
+                  "pages/webhook-endpoints/delete",
+                  "pages/webhook-events/list",
+                  "pages/webhook-events/resend"
+                ]
+              },
+              {
+                "group": "Recebedores",
+                "pages": [
+                  "pages/recebedores/reference",
+                  "pages/recebedores/create",
+                  "pages/recebedores/bank-data-create",
+                  "pages/recebedores/bank-data-list",
+                  "pages/recebedores/bank-data-update",
+                  "pages/recebedores/bank-data-delete",
+                  "pages/recebedores/kyc-link"
+                ]
+              },
+              {
+                "group": "Clientes bloqueados",
+                "pages": [
+                  "pages/clientes-bloqueados/reference",
+                  "pages/clientes-bloqueados/list",
+                  "pages/clientes-bloqueados/create",
+                  "pages/clientes-bloqueados/delete"
+                ]
+              },
+              {
+                "group": "Moedas",
+                "pages": [
+                  "pages/moedas/get"
+                ]
+              },
+              {
+                "group": "Utilitários",
+                "pages": [
+                  "pages/utilitarios/time-zones"
                 ]
               }
             ]

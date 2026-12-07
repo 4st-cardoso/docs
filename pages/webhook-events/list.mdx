@@ -1,0 +1,38 @@
+---
+title: "Listar entregas de webhook"
+openapi: "GET /v1/webhook-events"
+---
+
+Lista as entregas de webhook da conta, da mais antiga para a mais nova. Use para conferir o que chegou ao seu endpoint e encontrar entregas que falharam.
+
+<Note>
+  Requer o token de login e o header `account`. A resposta usa o formato padrão do paginador Laravel (`data`, `current_page`, `per_page`, `total`...), diferente do envelope das demais rotas da v1.
+</Note>
+
+| Parâmetro       | Tipo    | Descrição |
+|-----------------|---------|-----------|
+| `updated_since` | date    | Entregas criadas a partir desta data |
+| `updated_until` | date    | Entregas criadas até esta data |
+| `success`       | string  | `true` ou `false` (também `1` ou `0`) |
+| `event`         | string ou array | Um evento ou até 10. Termine em `.` para filtrar por prefixo (ex.: `charge.`) |
+| `url`           | string  | Só as entregas para esta URL. A barra final é ignorada |
+| `per_page`      | integer | Itens por página. Padrão `10`, máximo `200` |
+| `page`          | integer | Página. Padrão `1` |
+
+Cada item de `data` traz:
+
+| Campo         | Descrição |
+|---------------|-----------|
+| `code`        | Identificador da entrega (`hook_...`). É o `id` do envelope do webhook e o que você usa para [reenviar](/pages/webhook-events/resend) |
+| `event`       | Evento entregue (ex.: `order.paid`) |
+| `url`         | URL do endpoint |
+| `order_code`  | Código do pedido ou da fatura, quando houver |
+| `order_id`    | Identificador interno do pedido, quando houver |
+| `charge_code` | Código da cobrança, nos eventos de cobrança |
+| `status_code` | Status HTTP que o seu endpoint respondeu |
+| `sucess`      | `true` quando o seu endpoint respondeu `2xx`. O nome do campo é `sucess`, com esta grafia |
+| `created_at`  | Data da entrega |
+
+<Tip>
+  Para não perder eventos, rode periodicamente uma rotina que liste as entregas com `success=false` das últimas horas e peça o [reenvio](/pages/webhook-events/resend). Veja [Entregas e reenvio](/pages/v2/webhooks/entregas).
+</Tip>

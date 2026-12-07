@@ -6,7 +6,7 @@ icon: "receipt"
 
 ## Visão geral
 
-O **pedido** (`order`) é a compra do cliente na API v2. Ele reúne os itens e **um ou mais pagamentos**: você pode cobrar um cartão, um PIX, dois cartões ou cartão + PIX no mesmo pedido.
+O **pedido** (`order`) é a compra do cliente na API v2. Ele reúne os itens e **um ou mais pagamentos**: você pode cobrar um cartão, um PIX, um [boleto](#boleto), dois cartões ou cartão + PIX no mesmo pedido.
 
 | Método | Rota                             | O que faz                                    |
 |--------|----------------------------------|----------------------------------------------|
@@ -56,32 +56,33 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
 | `customer.phone.ddi`       | string | Sim  | Código do país (ex.: `55`)        |
 | `customer.phone.ddd`       | string | Sim  | Código de área (ex.: `11`)        |
 | `customer.phone.number`    | string | Sim  | Número do telefone                |
-| `customer.document.type`   | string | Não  | Tipo do documento (ex.: `cpf`)    |
-| `customer.document.number` | string | Não  | Número do documento               |
+| `customer.document.type`   | string | Boleto | Tipo do documento (ex.: `cpf`). No boleto, `cpf` ou `cnpj` |
+| `customer.document.number` | string | Boleto | Número do documento. No boleto, precisa ser um CPF ou CNPJ válido e do tipo informado |
 | `customer.ip`              | string | Não  | IP do comprador (não o do seu servidor), usado nos bloqueios de cliente |
-| `customer.address`         | object | Não  | Endereço do comprador             |
-| `customer.address.zip_code` | string | Não | CEP (máx. 20)                     |
-| `customer.address.street`  | string | Não  | Logradouro (máx. 255)             |
-| `customer.address.number`  | string | Não  | Número                            |
-| `customer.address.neighborhood` | string | Não | Bairro (máx. 255)            |
+| `customer.address`         | object | Boleto | Endereço do comprador           |
+| `customer.address.zip_code` | string | Boleto | CEP (máx. 20)                   |
+| `customer.address.street`  | string | Boleto | Logradouro (máx. 255)           |
+| `customer.address.number`  | string | Boleto | Número                          |
+| `customer.address.neighborhood` | string | Boleto | Bairro (máx. 255)          |
 | `customer.address.complement` | string | Não | Complemento (máx. 255)          |
-| `customer.address.city`    | string | Não  | Cidade (máx. 255)                 |
-| `customer.address.state`   | string | Não  | UF, 2 letras (ex.: `SP`)          |
+| `customer.address.city`    | string | Boleto | Cidade (máx. 255)               |
+| `customer.address.state`   | string | Boleto | UF, 2 letras (ex.: `SP`)        |
 | `customer.address.country` | string | Não  | País (máx. 255)                   |
 
 <Note>
-  Todos os campos de `customer.address` são opcionais: um **endereço parcial é aceito** e o pedido é criado normalmente. Isso é diferente da [assinatura](/pages/v2/assinaturas/reference), onde enviar `customer.address` obriga a preencher o endereço completo.
+  Em cartão e PIX, todos os campos de `customer.address` são opcionais: um **endereço parcial é aceito** e o pedido é criado normalmente. Isso é diferente da [assinatura](/pages/v2/assinaturas/reference), onde enviar `customer.address` obriga a preencher o endereço completo. No **boleto**, o documento e o endereço completo são obrigatórios, porque o boleto registrado imprime o CPF/CNPJ e o endereço do pagador.
 </Note>
 
 ### Campos do pagamento (`payments[]`)
 
 | Campo            | Tipo    | Req.   | Descrição                                                                 |
 |------------------|---------|--------|---------------------------------------------------------------------------|
-| `type`           | string  | Não    | `card` ou `pix`. Padrão: `card`                                           |
+| `type`           | string  | Não    | `card`, `pix` ou `boleto`. Padrão: `card`                                 |
 | `amount`         | integer | Sim    | Valor deste pagamento, em centavos (mín. `1`)                             |
 | `capture_method` | string  | Não    | `manual` ou `automatic`, só para cartão. Padrão: `manual`. Veja [Captura](#captura) |
 | `card`           | object  | Cartão | Dados do cartão ou cartão salvo (veja abaixo)                             |
 | `pix_expiration` | integer | Não    | Validade do QR Code PIX, em segundos (mín. `1`)                           |
+| `boleto`         | object  | Não    | Vencimento, instruções, juros e multa do boleto. Veja [Campos do boleto](#campos-do-boleto) |
 | `split`          | array   | Não    | Divisão do valor deste pagamento entre recebedores (veja abaixo)          |
 
 ### Campos do cartão (`payments[].card`)
@@ -99,11 +100,47 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
 ¹ Alternativa aos dados do cartão.
 ² Obrigatório quando `token` **não** é enviado.
 
+### Campos do boleto
+
+O objeto `payments[].boleto` é opcional. Sem ele, o boleto usa os valores padrão.
+
+| Campo                          | Tipo    | Req. | Descrição                                                                  |
+|--------------------------------|---------|------|----------------------------------------------------------------------------|
+| `due_days`                     | integer | Não  | Dias até o vencimento, contados a partir da data de emissão. De `1` a `30`. Padrão: `3` |
+| `instructions`                 | string  | Não  | Texto impresso no boleto (máx. 256)                                        |
+| `payable_after_due_days`       | integer | Não  | Dias em que o boleto ainda pode ser pago **depois** do vencimento. De `1` a `30`. Padrão: `5`. Depois desse prazo, o boleto expira |
+| `interest`                     | object  | Não  | Juros de mora. Sem ele, o boleto não cobra juros                           |
+| `interest.percentage`          | number  | Sim¹ | Percentual **ao mês**, maior que `0` e no máximo `1`, com até 2 casas decimais |
+| `interest.starts_after_days`   | integer | Sim¹ | Dias depois do vencimento em que os juros começam (mín. `1`)               |
+| `fine`                         | object  | Não  | Multa por atraso. Sem ele, o boleto não cobra multa                        |
+| `fine.percentage`              | number  | Sim² | Percentual sobre o valor, maior que `0` e no máximo `2`, com até 2 casas decimais |
+| `fine.starts_after_days`       | integer | Sim² | Dias depois do vencimento em que a multa passa a valer (mín. `1`)          |
+
+¹ Obrigatório quando `interest` é enviado. ² Obrigatório quando `fine` é enviado.
+
+- O `starts_after_days` dos juros e da multa precisa caber no prazo de pagamento: no máximo igual a `payable_after_due_days`. Fora disso, a resposta é `422` `boleto_late_fee_outside_window`.
+- `interest` ou `fine` enviados como objeto vazio (`{}`) retornam `422` `validation_error`.
+- O teto de `1%` ao mês nos juros é provisório e pode mudar.
+
+```json Boleto com vencimento em 5 dias, juros e multa
+{
+  "type": "boleto",
+  "amount": 19700,
+  "boleto": {
+    "due_days": 5,
+    "instructions": "Não receber após 10 dias do vencimento.",
+    "payable_after_due_days": 10,
+    "interest": { "percentage": 1, "starts_after_days": 1 },
+    "fine": { "percentage": 2, "starts_after_days": 1 }
+  }
+}
+```
+
 ### Campos do split (`payments[].split[]`)
 
 | Campo                           | Tipo    | Req. | Descrição                                                        |
 |---------------------------------|---------|------|------------------------------------------------------------------|
-| `receiver_code`                 | string  | Sim  | Código do recebedor                                              |
+| `receiver_code`                 | string  | Sim  | Código do [recebedor](/pages/recebedores/reference) (`re_...`)    |
 | `amount`                        | integer | Sim  | Valor destinado ao recebedor, em centavos (mín. `1`)             |
 | `options.charge_processing_fee` | boolean | Não  | Marca o recebedor de cujo valor saem as taxas de processamento   |
 | `options.charge_remainder_fee`  | boolean | Não  | Opção de restante do recebedor                                   |
@@ -144,6 +181,7 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
 - Quando o pedido tem cartão, o `pix_expiration` de um pagamento PIX pode ser de no máximo **86400 segundos** (24 horas). O cartão fica pré-autorizado enquanto o PIX não é pago.
 - Um pedido com vários pagamentos aceita **um ou mais cartões e no máximo um PIX**. Ele precisa ter pelo menos um cartão, e boleto não é aceito. Outra combinação retorna `422` (`unsupported_payment_method_combination`). Veja [Pedido com vários pagamentos](#pedido-com-vários-pagamentos).
 - Com PIX no pedido, um cartão com `capture_method: "manual"` retorna `422` `validation_error` (`param`: `payments.N.capture_method`). Sem PIX, todos os cartões precisam usar o mesmo `capture_method`. Valores diferentes retornam `422` `validation_error` (`param`: `payments.N.capture_method`).
+- O boleto é sempre o **único** pagamento do pedido, aceita só `currency: "BRL"` e exige `customer.document` (CPF ou CNPJ) e o endereço completo. Veja [Boleto](#boleto).
 - A soma de `split[].amount` precisa ser igual ao `amount` do pagamento.
 - Quando o split está habilitado na plataforma, **exatamente um** recebedor precisa ter `options.charge_processing_fee: true`, e o valor dele precisa cobrir as taxas de processamento. Pelo menos um recebedor precisa ter `options.charge_remainder_fee: true` e pelo menos um precisa ter `options.liable: true`. Um split que não pode ser aplicado retorna `422` (`split_error`).
 
@@ -265,6 +303,92 @@ A v2 não tem recurso de cliente. Envie o comprador em cada pedido.
       "qr_code": "00020126580014br.gov.bcb.pix...",
       "qr_code_url": "https://...",
       "expires_at": "2026-09-14 11:00:00"
+    }
+  }
+}
+```
+
+### Pedido com boleto
+
+```json Request
+{
+  "currency": "BRL",
+  "customer": {
+    "name": "Maria Santos",
+    "email": "maria@exemplo.com.br",
+    "phone": { "ddi": "55", "ddd": "11", "number": "999999999" },
+    "document": { "type": "cpf", "number": "12345678909" },
+    "address": {
+      "zip_code": "01310100",
+      "street": "Avenida Exemplo",
+      "number": "1000",
+      "neighborhood": "Centro",
+      "city": "São Paulo",
+      "state": "SP"
+    }
+  },
+  "payments": [
+    { "type": "boleto", "amount": 19700, "boleto": { "due_days": 3 } }
+  ],
+  "items": [
+    { "code": "SKU-2", "description": "Curso online", "quantity": 1, "amount": 19700 }
+  ]
+}
+```
+
+```json Resposta (HTTP 201)
+{
+  "id": "ord_Qm3Tz8Kw1Vb6Np4R",
+  "object": "order",
+  "external_reference": null,
+  "status": "requires_action",
+  "currency": "brl",
+  "amount": 19700,
+  "amount_refunded": 0,
+  "original_amount": 19700,
+  "original_currency": "brl",
+  "payments": [
+    {
+      "id": "cha_Ls7Hd2Qx9Fk4Wm1Z",
+      "object": "payment_intent",
+      "status": "requires_action",
+      "amount": 19700,
+      "amount_refunded": 0,
+      "amount_refundable": 0,
+      "currency": "brl",
+      "original_amount": 19700,
+      "original_currency": "brl",
+      "exchange_rate": null,
+      "payment_method_details": {
+        "type": "boleto",
+        "boleto": {
+          "line": "00190.00009 01234.567890 12345.678901 1 00000000019700",
+          "barcode": "00191000000000197000000001234567890123456789",
+          "barcode_url": "https://...",
+          "url": "https://...",
+          "due_date": "2026-11-30",
+          "payable_after_due_days": 5,
+          "interest": null,
+          "fine": null,
+          "amount_paid": null,
+          "surcharge_amount": null
+        }
+      }
+    }
+  ],
+  "next_action": {
+    "type": "boleto_display_details",
+    "boleto": {
+      "line": "00190.00009 01234.567890 12345.678901 1 00000000019700",
+      "barcode": "00191000000000197000000001234567890123456789",
+      "barcode_url": "https://...",
+      "url": "https://...",
+      "due_date": "2026-11-30",
+      "payable_after_due_days": 5,
+      "interest": null,
+      "fine": null,
+      "amount_paid": null,
+      "surcharge_amount": null
     }
   }
 }
@@ -395,6 +519,69 @@ A captura, o cancelamento e a confirmação de um mesmo pedido não rodam ao mes
 
 ---
 
+## Boleto
+
+Envie um pagamento com `type: "boleto"` para cobrar por boleto bancário. O pedido é criado em `requires_action`, com o boleto em `next_action` e em `payments[].payment_method_details.boleto`. Envie ao comprador a linha digitável (`line`) ou o PDF (`url`).
+
+### Requisitos
+
+- **Um único pagamento.** O boleto não entra em pedido com vários pagamentos. Combinado com cartão ou PIX, a resposta é `422` `unsupported_payment_method_combination`.
+- **Só em real.** O pedido com boleto aceita apenas `currency: "BRL"`. Outra moeda retorna `422` `validation_error` (`param`: `currency`).
+- **Pagador completo.** `customer.document` com CPF ou CNPJ válido e `customer.address` com `zip_code`, `street`, `number`, `neighborhood`, `city` e `state`. Sem eles, a resposta é `422` `validation_error`.
+- **Adquirente.** A conta precisa ter uma adquirente habilitada que emita boleto. Sem ela, a resposta é `422` `boleto_acquirer_unavailable`.
+- **Só na v2.** A API v1 não aceita boleto.
+
+### Vencimento e prazo de pagamento
+
+| Data | Como é calculada |
+|---|---|
+| Vencimento (`due_date`) | Data da emissão + `due_days`, em dias corridos, no horário de Brasília. Vem como `AAAA-MM-DD`, sem hora |
+| Último dia para pagar | `due_date` + `payable_after_due_days` |
+| Expiração | No dia seguinte ao último dia para pagar. A verificação roda a cada hora, então a expiração pode acontecer em qualquer momento desse dia |
+
+Exemplo: um boleto emitido em 25/11 com `due_days: 3` e `payable_after_due_days: 5` vence em 28/11, pode ser pago até 03/12 e expira em 04/12.
+
+Antes de expirar, a 4SeletPay consulta a adquirente. Se o boleto já foi pago, o pagamento é registrado e o boleto não expira.
+
+### Juros e multa
+
+- A **multa** (`fine`) é um percentual único sobre o valor, cobrado a partir de `fine.starts_after_days` dias de atraso.
+- Os **juros** (`interest`) são um percentual **ao mês**, proporcional aos dias de atraso, a partir de `interest.starts_after_days` dias de atraso.
+- O banco calcula os encargos na hora do pagamento. A adquirente informa só o total pago: ele aparece em `amount_paid`, e a diferença para o valor do boleto aparece em `surcharge_amount`. Juros e multa não vêm separados.
+
+### O objeto `boleto`
+
+Aparece em `payments[].payment_method_details.boleto`, em `next_action.boleto` (enquanto o boleto não é pago), em `payment_method_details.boleto` da [cobrança](/pages/v2/cobrancas/reference) e em `data.boleto` dos [eventos de cobrança](/pages/v2/webhooks/events/charge).
+
+| Campo                    | Tipo            | Descrição                                                          |
+|--------------------------|-----------------|--------------------------------------------------------------------|
+| `line`                   | string          | Linha digitável                                                    |
+| `barcode`                | string          | Código de barras, só os números                                    |
+| `barcode_url`            | string          | URL da imagem do código de barras                                  |
+| `url`                    | string          | URL do PDF do boleto                                               |
+| `due_date`               | string          | Vencimento (`AAAA-MM-DD`)                                          |
+| `payable_after_due_days` | integer         | Dias em que o boleto ainda pode ser pago depois do vencimento      |
+| `interest`               | object \| null  | `{ "percentage", "starts_after_days" }` ou `null`                  |
+| `fine`                   | object \| null  | `{ "percentage", "starts_after_days" }` ou `null`                  |
+| `amount_paid`            | integer \| null | Valor efetivamente pago, em centavos. `null` até o pagamento       |
+| `surcharge_amount`       | integer \| null | Quanto foi pago acima do valor do boleto, em centavos (juros e multa juntos). `0` quando não há acréscimo, `null` até o pagamento |
+
+### Ciclo de vida
+
+| Situação | Pedido | Pagamento (`payments[].status`) | Webhooks |
+|---|---|---|---|
+| Emitido, aguardando pagamento | `requires_action` | `requires_action` | — |
+| Pago com o valor do boleto ou mais | `paid` | `paid` | [`charge.paid`](/pages/v2/webhooks/events/charge) e [`order.paid`](/pages/v2/webhooks/events/order) |
+| Pago **a menos** | `canceled` | `failed` | [`charge.underpaid`](/pages/v2/webhooks/events/charge#cobrança-paga-a-menos), `charge.failed` e `order.failed` |
+| Expirado sem pagamento | `failed`, com `failure_reason.code` = `boleto_expired` | `expired` | [`charge.expired`](/pages/v2/webhooks/events/charge) e [`order.failed`](/pages/v2/webhooks/events/order) |
+
+- **Pago a mais.** Um valor acima do boleto (por exemplo, com juros e multa) conta como pago. O valor recebido aparece em `amount_paid` e o acréscimo em `surcharge_amount`.
+- **Pago a menos.** O pagamento não é considerado: a cobrança falha e o pedido é encerrado. O valor pago aparece em `amount_paid`. O pedido fica `canceled`, sem `failure_reason`, mas o webhook é `order.failed`.
+- **Pago depois de expirar.** Se o banco ainda aceitar o pagamento de um boleto expirado, a 4SeletPay concilia o pagamento: a cobrança e o pedido passam a `paid`. Isso não vale para um pedido cancelado por você: ele continua `canceled`.
+- **Sem estorno.** Um boleto pago não pode ser estornado pela API. [`POST /v2/charges/{id}/refund`](/pages/v2/cobrancas/refund) responde `422` `boleto_refund_not_supported`.
+
+---
+
 ## Moeda e conversão
 
 O `currency` da requisição indica **em que moeda estão os valores que você envia** (`payments[].amount` e `items[].amount`). Ele não tem relação com `international`.
@@ -476,9 +663,9 @@ O status do pedido é calculado a partir de **todos** os pagamentos, não apenas
 |----------------------|------------------------------------------------------------------------|
 | `processing`         | Em processamento. Aguarde o webhook de confirmação                     |
 | `requires_capture`   | Cartão autorizado, aguardando [captura](/pages/v2/pedidos/capture)     |
-| `requires_action`    | O cliente precisa agir: pagar o PIX ou confirmar o código de verificação |
+| `requires_action`    | O cliente precisa agir: pagar o PIX ou o boleto, ou confirmar o código de verificação |
 | `paid`               | Pago                                                                   |
-| `failed`             | Recusado. Veja `failure_reason`                                        |
+| `failed`             | Recusado ou boleto expirado. Veja `failure_reason`                     |
 | `canceled`           | Cancelado                                                              |
 | `refunded`           | Estornado                                                              |
 | `partially_refunded` | Legado: aparece apenas em pedidos antigos. Um estorno parcial mantém o pedido em `paid` |
@@ -509,6 +696,7 @@ Cada item de `payments` é um objeto `payment_intent`. O `id` do pagamento é o 
 | `payment_method_details.type`    | string  | `card`, `pix` ou `boleto`                                   |
 | `payment_method_details.card`    | object  | Só quando há cartão vinculado: `brand`, `first_six`, `last_four`, `holder_name`, `exp_month`, `exp_year` |
 | `payment_method_details.pix`     | object  | Só para PIX: `qr_code`, `qr_code_url`, `expires_at`         |
+| `payment_method_details.boleto`  | object  | Só para boleto. Veja [O objeto `boleto`](#o-objeto-boleto)  |
 
 <Note>
   O objeto `card` só aparece quando a cobrança tem um cartão vinculado. Sem cartão, a chave `card` não é enviada — ela não vem com `null`. O `id` do cartão não é devolvido em pedidos nem em cobranças. No [webhook de cobrança](/pages/v2/webhooks/events/charge), ao contrário, `card` vem como `null` quando não há cartão.
@@ -519,7 +707,7 @@ Cada item de `payments` é um objeto `payment_intent`. O `id` do pagamento é o 
 | Status               | Descrição                                                        |
 |----------------------|------------------------------------------------------------------|
 | `processing`         | Em processamento                                                 |
-| `requires_action`    | PIX aguardando pagamento ou código de verificação pendente       |
+| `requires_action`    | PIX ou boleto aguardando pagamento, ou código de verificação pendente |
 | `requires_capture`   | Cartão autorizado, aguardando captura                            |
 | `paid`               | Pago                                                             |
 | `refund_processing`  | Estorno em processamento                                         |
@@ -527,7 +715,8 @@ Cada item de `payments` é um objeto `payment_intent`. O `id` do pagamento é o 
 | `refunded`           | Estornado                                                        |
 | `chargeback`         | Contestado pelo portador do cartão                               |
 | `canceled`           | Cancelado ou autorização desfeita                                |
-| `failed`             | Recusado                                                         |
+| `failed`             | Recusado, ou boleto pago a menos                                 |
+| `expired`            | PIX ou boleto expirado sem pagamento                             |
 
 ---
 
@@ -553,6 +742,28 @@ Quando o cliente precisa fazer algo, o pedido traz um `next_action`. Se nada for
 ```
 
 Exiba o `qr_code` (código copia e cola) ou a imagem de `qr_code_url` para o cliente. O `expires_at` do PIX vem no formato `AAAA-MM-DD HH:MM:SS`, sem indicação de fuso. O `expires_at` do código de verificação vem em UTC (ISO 8601).
+
+### Dados do boleto
+
+```json
+"next_action": {
+  "type": "boleto_display_details",
+  "boleto": {
+    "line": "00190.00009 01234.567890 12345.678901 1 00000000019700",
+    "barcode": "00191000000000197000000001234567890123456789",
+    "barcode_url": "https://...",
+    "url": "https://...",
+    "due_date": "2026-11-30",
+    "payable_after_due_days": 5,
+    "interest": null,
+    "fine": null,
+    "amount_paid": null,
+    "surcharge_amount": null
+  }
+}
+```
+
+Mostre a linha digitável (`line`) e o link do PDF (`url`) para o cliente. O `next_action` do boleto aparece enquanto ele estiver aguardando pagamento. Veja os campos em [O objeto `boleto`](#o-objeto-boleto).
 
 ### Código de verificação
 
@@ -595,6 +806,7 @@ POST /v2/orders
     │     └─ Verificação     → 201 requires_action (otp_confirmation) → /confirm
     │
     ├─ [PIX]              → 201 requires_action (pix_display_qr_code) → webhook order.paid
+    ├─ [Boleto]           → 201 requires_action (boleto_display_details) → pago: order.paid · expirado: order.failed
     ├─ [Cartão manual]    → 201 requires_capture → /capture → paid
     ├─ [Cartão automático]→ 201 processing ou paid → webhook order.paid
     ├─ [Cartões automáticos] → todos autorizados → capturados → paid
@@ -620,7 +832,7 @@ Veja todos os limites em [Idempotência e limites](/pages/v2/start/idempotencia-
 - O **PayPal** processa apenas cobranças em `BRL`. Um pedido com `currency` diferente de `BRL` processado pelo PayPal é recusado, mesmo com a conversão para real: a resposta é `402` com `failure_reason`, como qualquer recusa de pagamento, e não um erro de requisição.
 - O **PayPal** nunca é escolhido para pedidos com dois ou mais pagamentos, porque não tem as capacidades exigidas por esse tipo de pedido. Ele atende pedidos com um único pagamento com cartão. Se o PayPal for a única adquirente da conta, um pedido com dois ou mais pagamentos retorna `422` (`payment_method_unavailable`). É uma limitação do PayPal, não uma falha.
 - Os pedidos da v2 não salvam cartão. O `id` de um cartão salvo vem de [`POST /v2/cards`](/pages/v2/cartoes/create), de uma [assinatura](/pages/v2/assinaturas/reference) ou de um cartão salvo no checkout da v1.
-- Quando o PIX de um pedido com vários pagamentos expira sem ser pago, o pedido é **encerrado**: ele fica `canceled` em `GET /v2/orders/{id}` e as autorizações dos cartões são desfeitas. O webhook que chega é [`order.failed`](/pages/v2/webhooks/events/order), não um evento de cancelamento — a v2 não tem `order.canceled`. Status e evento diferem de propósito: em ambos os casos a venda não se concretizou.
+- Quando o PIX de um pedido com vários pagamentos expira sem ser pago, o pedido é **encerrado**: ele fica `canceled` em `GET /v2/orders/{id}` e as autorizações dos cartões são desfeitas. O webhook que chega é [`order.failed`](/pages/v2/webhooks/events/order), e não `order.canceled`: o `order.canceled` só é enviado quando você cancela o pedido (pela API ou pelo dashboard). Status e evento diferem de propósito: o pedido abandonado não se concretizou, e o cancelamento foi uma decisão sua.
 
 ---
 
@@ -633,7 +845,9 @@ Veja todos os limites em [Idempotência e limites](/pages/v2/start/idempotencia-
 |                               | `422`  | `split_error`                            | O split não pode ser aplicado (`param`: `split`)              |
 |                               | `422`  | `fraud_bypass_not_allowed`               | A conta não pode pular a análise de fraude                    |
 |                               | `422`  | `validation_error`                       | `capture_method` não aceito no pedido com vários pagamentos (`param`: `payments.N.capture_method`) |
-|                               | `422`  | `unsupported_payment_method_combination` | Combinação de meios de pagamento não suportada                |
+|                               | `422`  | `unsupported_payment_method_combination` | Combinação de meios de pagamento não suportada, inclusive boleto com outro pagamento (`param`: `payments`) |
+|                               | `422`  | `boleto_late_fee_outside_window`         | Juros ou multa do boleto começam depois do prazo de pagamento (`param`: `payments.N.boleto.interest.starts_after_days` ou `payments.N.boleto.fine.starts_after_days`) |
+|                               | `422`  | `boleto_acquirer_unavailable`            | Nenhuma adquirente habilitada na conta emite boleto           |
 |                               | `422`  | `acquirer_feature_not_supported`         | Pedido com um único pagamento: nenhuma adquirente da conta suporta esta composição |
 |                               | `422`  | `payment_method_unavailable`             | Pedido com vários pagamentos: nenhuma adquirente habilitada na conta processa o pagamento N (`param`: `payments.N`) |
 |                               | `403`  | `account_requests_blocked`, `item_purchases_blocked`, `customer_blocked` | Bloqueio de conta, item ou cliente |
@@ -646,6 +860,7 @@ Veja todos os limites em [Idempotência e limites](/pages/v2/start/idempotencia-
 | `POST /v2/orders/{id}/cancel` | `422`  | `order_not_cancelable`                   | O pedido não está em `requires_capture` ou `requires_action`  |
 |                               | `409`  | `order_operation_in_progress`            | Outra captura, cancelamento ou confirmação do pedido está em andamento. Tente de novo em instantes |
 |                               | `502`  | `order_cancel_incomplete`                | Nem todos os pagamentos foram liberados na adquirente. O pedido **não** foi cancelado e continua aberto. Repita o cancelamento |
+|                               | `409`  | `order_paid_during_cancellation`         | Um pagamento pendente foi pago durante o cancelamento. O pedido **não** foi cancelado |
 | `POST /v2/orders/{id}/confirm`| `409`  | `order_operation_in_progress`            | Outra captura, cancelamento ou confirmação do pedido está em andamento. Tente de novo em instantes |
 |                               | `422`  | `parameter_missing`                      | O campo `code` não foi enviado (`param`: `code`)              |
 |                               | `422`  | `confirmation_code_invalid`              | Código inválido ou expirado                                   |

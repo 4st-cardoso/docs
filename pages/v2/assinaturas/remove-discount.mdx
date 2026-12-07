@@ -1,0 +1,24 @@
+---
+title: "Remover desconto"
+openapi: "DELETE /v2/subscriptions/{id}/discounts/{code}"
+---
+
+Remove um desconto da assinatura pelo `id` (`adj_...`) que aparece em `discounts[].id`. As próximas faturas deixam de aplicá-lo.
+
+<Info>
+  Uma fatura já criada mantém o desconto que aplicou. Só as faturas seguintes perdem o ajuste.
+</Info>
+
+<Note>
+  A resposta traz a assinatura atualizada e chega o webhook [`subscription.updated`](/pages/v2/webhooks/events/subscription).
+</Note>
+
+## Erros específicos
+
+| Status | `code`             | Quando acontece |
+|--------|--------------------|-----------------|
+| `404`  | `resource_missing` | A assinatura não existe, ou não tem um desconto ativo com esse `id` |
+
+<Tip>
+  Envie o header `Idempotency-Key` para reenviar com segurança. Veja [Idempotência e limites](/pages/v2/start/idempotencia-e-limites).
+</Tip>

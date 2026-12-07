@@ -4,7 +4,7 @@ openapi: "POST /v2/invoices/{id}/pay"
 ---
 
 <Info>
-  Cria uma nova cobrança para uma fatura em aberto, com o meio de pagamento que você enviar em `payment` (cartão ou PIX). Cobranças ainda pendentes da fatura são canceladas antes da nova tentativa.
+  Cria uma nova cobrança para uma fatura em aberto, com o meio de pagamento que você enviar em `payment` (cartão, PIX ou boleto). Cobranças ainda pendentes da fatura são canceladas antes da nova tentativa. Se um boleto pendente não puder ser cancelado na adquirente, nada é cobrado e a resposta é `502` (`invoice_boleto_not_canceled`).
 </Info>
 
 <Note>
@@ -12,7 +12,20 @@ openapi: "POST /v2/invoices/{id}/pay"
 </Note>
 
 <Warning>
-  A resposta é `200` com a fatura atualizada, ou `402` quando a nova cobrança é recusada (com o motivo em `failure_reason`). `200` não significa pago: com cartão, a fatura costuma ficar em `processing` até a confirmação; com PIX, fica em `requires_action` com o QR Code em `next_action`.
+  A resposta é `200` com a fatura atualizada, ou `402` quando a nova cobrança é recusada (com o motivo em `failure_reason`). `200` não significa pago: com cartão, a fatura costuma ficar em `processing` até a confirmação; com PIX ou boleto, fica em `requires_action` com o QR Code ou o boleto em `next_action`.
+</Warning>
+
+<Note>
+  **Boleto:** o novo boleto vence em hoje + `payment.boleto.due_days`, e os campos omitidos em `payment.boleto` usam as condições da assinatura. A assinatura precisa ser da v2 e em `BRL`, e o cliente precisa ter CPF/CNPJ e endereço completo. Veja [Pagar com boleto](/pages/v2/faturas/reference#pagar-com-boleto).
+</Note>
+
+<Warning>
+  A resposta é `409` (`invoice_operation_in_progress`) quando:
+
+  - a 4SeletPay está cobrando a mesma assinatura naquele instante, em qualquer meio de pagamento; ou
+  - existe uma tentativa da fatura criada nas últimas 24 horas e ainda em andamento: cartão pendente, em processamento ou autorizado; cartão aguardando o código de verificação, enquanto o código for válido (15 minutos); ou tentativa que ainda não chegou à adquirente, nos primeiros 10 minutos.
+
+  PIX e boleto pendentes não bloqueiam: eles são substituídos pela nova cobrança. Aguarde alguns instantes, consulte a fatura e tente de novo.
 </Warning>
 
 <Tip>

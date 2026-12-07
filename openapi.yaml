@@ -48,6 +48,14 @@ tags:
     description: Gerenciamento de endpoints de webhook para receber notificações de eventos da plataforma
   - name: Links de Pagamento
     description: Criação e gerenciamento de links de pagamento com checkout pré-configurado
+  - name: Moedas
+    description: Cotação de moedas em real
+  - name: Utilitários
+    description: Listas de apoio, como os fusos horários aceitos
+  - name: Clientes Bloqueados
+    description: Bloqueio de compradores por e-mail ou CPF
+  - name: Recebedores
+    description: Cadastro de recebedores do split, contas bancárias e validação de identidade
   - name: Análise de Fraude
     description: API de Risco — consulta o risco de fraude de uma transação (autenticada por chave de API)
   - name: Pedidos (v2)
@@ -703,6 +711,75 @@ paths:
   # ─────────────────────────────────────────────────────────────────
   # PEDIDOS
   # ─────────────────────────────────────────────────────────────────
+
+  /v1/orders:
+    get:
+      tags: [Pedidos]
+      summary: Listar pedidos
+      description: >
+        Lista os pedidos da conta (avulsos e faturas de assinatura, da v1 e da v2), do atualizado há mais tempo
+        para o mais recente. Formato padrão do paginador Laravel. `value` em reais; `canceled_amount` em centavos.
+      operationId: listOrders
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+        - name: updated_since
+          in: query
+          required: false
+          description: 'Só pedidos atualizados a partir desta data'
+          schema:
+            type: string
+        - name: updated_until
+          in: query
+          required: false
+          description: 'Só pedidos atualizados até esta data'
+          schema:
+            type: string
+        - name: per_page
+          in: query
+          required: false
+          description: 'Itens por página (padrão 10, máximo 200)'
+          schema:
+            type: integer
+        - name: page
+          in: query
+          required: false
+          description: 'Página (padrão 1)'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Lista paginada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current_page: { type: integer }
+                  per_page: { type: integer }
+                  total: { type: integer }
+                  last_page: { type: integer }
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string }
+                        status: { type: string, example: Paid }
+                        value: { type: number, description: Valor em reais }
+                        canceled_amount: { type: integer, description: Total estornado em centavos }
+                        original_currency: { type: string, nullable: true }
+                        original_amount: { type: number, nullable: true }
+                        acquisition_order_id: { type: string, nullable: true }
+                        created_at: { type: string }
+                        updated_at: { type: string }
+        '422':
+          description: Parâmetro inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /v1/orders/{order_code}/confirmations:
     get:
@@ -2006,10 +2083,904 @@ paths:
                 codigoretorno: 422
                 id: "00000000-0000-0000-0000-000000000000"
                 data: []
+        '409':
+          description: A 4SeletPay está cobrando a mesma assinatura neste instante. Tente novamente em instantes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Um erro inesperado acabou de acontecer."
+                erro: true
+                mensagenserro:
+                  - "Um pagamento desta fatura já está em processamento. Tente novamente em instantes."
+                codigoretorno: 409
+                id: "00000000-0000-0000-0000-000000000000"
+                data: []
 
   # ─────────────────────────────────────────────────────────────────
   # ENDPOINTS DE WEBHOOK
   # ─────────────────────────────────────────────────────────────────
+
+  /v1/currencies/{code}:
+    get:
+      tags: [Moedas]
+      summary: Consultar cotação
+      description: >
+        Cotação mais recente da moeda em real. Usa o token de login, sem o header `account`. Resposta sem o
+        envelope da v1.
+      operationId: getCurrencyRate
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Código da moeda (ex. USD)
+          schema:
+            type: string
+        - name: amount
+          in: query
+          required: false
+          description: 'Valor a converter, maior que zero (padrão 1)'
+          schema:
+            type: number
+      responses:
+        '200':
+          description: Cotação
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  currency_code: { type: string, example: USD }
+                  rate: { type: number, example: 5.4321 }
+                  amount: { type: number, example: 10 }
+                  converted_brl: { type: number, example: 54.32 }
+                  fetched_at: { type: string }
+                  is_stale: { type: boolean, description: 'true quando a cotação tem mais de 25 horas' }
+        '404':
+          description: Sem cotação para a moeda
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+
+  /v1/utils/time-zones:
+    get:
+      tags: [Utilitários]
+      summary: Listar fusos horários
+      description: Identificadores IANA aceitos. Usa o token de login, sem o header `account`. Resposta sem envelope.
+      operationId: listTimeZones
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Lista de fusos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  times-zones:
+                    type: array
+                    items: { type: string }
+
+  /v1/blocked-clients:
+    get:
+      tags: [Clientes Bloqueados]
+      summary: Listar clientes bloqueados
+      description: Lista os bloqueios das contas informadas em `accounts`, em que o usuário tem permissão.
+      operationId: listBlockedClients
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+        - name: accounts[]
+          in: query
+          required: true
+          description: Códigos das contas
+          schema:
+            type: array
+            items: { type: string }
+        - name: search
+          in: query
+          required: false
+          description: 'Parte do e-mail ou documento (só números)'
+          schema:
+            type: string
+        - name: per_page
+          in: query
+          required: false
+          description: 'Itens por página (padrão 15, máximo 100)'
+          schema:
+            type: integer
+        - name: page
+          in: query
+          required: false
+          description: 'Página'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Bloqueios encontrados (envelope v1, paginador em data)
+        '403':
+          description: Conta inexistente ou sem permissão
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [Clientes Bloqueados]
+      summary: Bloquear clientes
+      description: >
+        Bloqueia e-mails ou CPFs na conta do header `account` (tipo manual). Valores já bloqueados na conta são
+        ignorados. Um valor inválido recusa a lista inteira (422).
+      operationId: createBlockedClients
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, data]
+              properties:
+                type:
+                  type: string
+                  enum: [email, cpf]
+                data:
+                  type: array
+                  items: { type: string }
+            example:
+              type: email
+              data: [comprador1@exemplo.com.br]
+      responses:
+        '200':
+          description: Clientes bloqueados
+        '422':
+          description: E-mail ou CPF inválido na lista
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Clientes Bloqueados]
+      summary: Remover bloqueios
+      description: >
+        Remove bloqueios pelo `id`, nas contas em que o usuário tem permissão. Bloqueios permanentes ou por
+        chargeback não são removidos (`permanent_block`). 200 quando ao menos um é removido; 422 quando nenhum é.
+      operationId: deleteBlockedClients
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  items: { type: string, format: uuid }
+      responses:
+        '200':
+          description: >
+            Ao menos um removido. `data.removed` lista os ids removidos e `data.not_removed` os demais, com `reason`
+            (`permanent_block` ou `not_found_or_forbidden`) e `message`
+        '422':
+          description: Nenhum removido, ou `ids` inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/webhook-events:
+    get:
+      tags: [Endpoints de Webhook]
+      summary: Listar entregas de webhook
+      description: >
+        Entregas da conta, da mais antiga para a mais nova. Formato padrão do paginador Laravel. Cada item:
+        `code` (hook_...), `event`, `url`, `order_code`, `order_id`, `charge_code`, `status_code`, `sucess` (com esta
+        grafia) e `created_at`.
+      operationId: listWebhookEvents
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+        - name: updated_since
+          in: query
+          required: false
+          description: 'Entregas criadas a partir desta data'
+          schema:
+            type: string
+        - name: updated_until
+          in: query
+          required: false
+          description: 'Entregas criadas até esta data'
+          schema:
+            type: string
+        - name: success
+          in: query
+          required: false
+          description: 'true ou false'
+          schema:
+            type: string
+        - name: event
+          in: query
+          required: false
+          description: Um evento ou até 10; termine em ponto para filtrar por prefixo
+          schema:
+            type: array
+            items: { type: string }
+        - name: url
+          in: query
+          required: false
+          description: 'Só as entregas para esta URL'
+          schema:
+            type: string
+        - name: per_page
+          in: query
+          required: false
+          description: 'Itens por página (padrão 10, máximo 200)'
+          schema:
+            type: integer
+        - name: page
+          in: query
+          required: false
+          description: 'Página (padrão 1)'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Lista paginada
+        '422':
+          description: Parâmetro inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/webhook-events/{code}/resend:
+    post:
+      tags: [Endpoints de Webhook]
+      summary: Reenviar entrega de webhook
+      description: Reenvia a entrega com o mesmo corpo. 200 quando o endpoint confirma; 400 quando não responde 2xx.
+      operationId: resendWebhookEvent
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+        - name: code
+          in: path
+          required: true
+          description: Identificador da entrega (hook_...)
+          schema:
+            type: string
+      responses:
+        '200':
+          description: O endpoint confirmou o recebimento
+        '400':
+          description: Reenviado, mas o endpoint não respondeu 2xx
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Entrega inexistente ou de outra conta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ─────────────────────────────────────────────────────────────────
+  # RECEBEDORES
+  # ─────────────────────────────────────────────────────────────────
+
+  /v1/recipients:
+    post:
+      tags: [Recebedores]
+      summary: Cadastrar recebedor
+      description: >
+        Cadastra um recebedor pessoa física (`individual`) ou jurídica (`corporation`) e confere os
+        dados com a base de CPF/CNPJ na mesma requisição. O `code` devolvido é o `receiver_code` usado
+        no split dos pedidos e assinaturas da v2. Um recebedor criado pela API nunca é o recebedor
+        principal da conta.
+
+
+        A conta bancária (`default_bank_account`) é opcional. Quando enviada, a resposta traz `bank_code`
+        e `status: "processing"`, e o resultado do processamento chega por webhook
+        (`receiver.bank_data_ready` ou `receiver.bank_data_failed`). Se os dados não conferem na
+        verificação cadastral, a resposta é `400` e a conta bancária não é cadastrada.
+        Requer o header `account` com o código da conta.
+      operationId: createRecipient
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecebedorCreateRequest'
+            example:
+              external_reference_code: "parceiro-123"
+              register_information:
+                type: individual
+                document: "12345678909"
+                email: "maria@example.com"
+                phone: "11987654321"
+                name: "Maria da Silva"
+                mother_name: "Ana da Silva"
+                birthdate: "1990-05-20"
+                professional_occupation: "Designer"
+                monthly_income: 500000
+                main_address:
+                  street: "Rua das Flores"
+                  number: "100"
+                  neighborhood: "Centro"
+                  city: "São Paulo"
+                  state: "SP"
+                  zipcode: "01001000"
+              default_bank_account:
+                bank: "001"
+                branch_number: "1234"
+                account_number: "123456"
+                account_check_digit: "7"
+                account_type: checking
+                holder_name: "Maria da Silva"
+                holder_document: "12345678909"
+      responses:
+        '200':
+          description: Recebedor cadastrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecebedorCreateResponse'
+              example:
+                mensagem: "Recebedor cadastrado com sucesso."
+                erro: false
+                mensagenserro: []
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 200
+                data:
+                  code: "re_4kT9pWq2Lx7ZbN1mRv5c"
+                  bank_code: "rb_8Hn2Qe5Tz1Vb7Ks3Wd9m"
+                  status: processing
+        '400':
+          description: >
+            Os dados não conferem na verificação cadastral. `mensagenserro` traz um objeto com um motivo
+            por campo (`legal`, `full_name`, `mother_name`, `birth_date`, `company_name`, `zipcode`,
+            `main_partner`, `document`). Também retorna `400` para `Idempotency-Key` com mais de 128 caracteres.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecebedorKeyedErrorResponse'
+              example:
+                mensagem: "Recebedor não aprovado na verificação KYC."
+                erro: true
+                mensagenserro:
+                  mother_name: "O nome da mãe do recebedor não corresponde ao nome da mãe no perfil KYC."
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 400
+                data: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Uma requisição com a mesma `Idempotency-Key` ainda está em andamento
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Idempotency-Key in use."
+                erro: true
+                mensagenserro:
+                  - "A request with this Idempotency-Key is still being processed. Retry shortly."
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 409
+                data: []
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          description: A verificação cadastral está indisponível no momento
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Não foi possível concluir a validação KYC no momento. Tente novamente em instantes."
+                erro: true
+                mensagenserro:
+                  - "Detalhe do erro ocorrido."
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 503
+                data: []
+
+  /v1/recipients/{receiverCode}/bank-data:
+    post:
+      tags: [Recebedores]
+      summary: Cadastrar conta bancária
+      description: >
+        Cadastra uma conta bancária para o recebedor, dentro do objeto `default_bank_account`. A primeira
+        conta do recebedor é sempre a principal. Com `primary: true`, a nova conta vira a principal e a
+        anterior deixa de ser. O processamento nas adquirentes começa quando a conta cadastrada é a
+        principal, e o resultado chega por webhook (`receiver.bank_data_ready` ou
+        `receiver.bank_data_failed`). Só recebedores em `pending_activation` ou `active` aceitam dados
+        bancários. Requer o header `account` com o código da conta.
+      operationId: createRecipientBankData
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: receiverCode
+          in: path
+          required: true
+          description: Código do recebedor
+          schema:
+            type: string
+            example: "re_4kT9pWq2Lx7ZbN1mRv5c"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecebedorBankDataCreateRequest'
+            example:
+              default_bank_account:
+                bank: "001"
+                branch_number: "1234"
+                branch_check_digit: "5"
+                account_number: "123456"
+                account_check_digit: "7"
+                account_type: checking
+                holder_name: "Maria da Silva"
+                holder_document: "12345678909"
+                type_pix: cpf
+                key_pix: "12345678909"
+                primary: true
+      responses:
+        '200':
+          description: Conta recebida; processamento iniciado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecebedorBankDataProcessingResponse'
+              example:
+                mensagem: "Bank data received. Processing has started and the final result will be communicated via webhook."
+                erro: false
+                mensagenserro: []
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 200
+                data:
+                  code: "re_4kT9pWq2Lx7ZbN1mRv5c"
+                  bank_code: "rb_8Hn2Qe5Tz1Vb7Ks3Wd9m"
+                  status: processing
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: O recebedor não existe ou é de outra conta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Receiver not found."
+                erro: true
+                mensagenserro: []
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 404
+                data: []
+        '409':
+          description: Uma requisição com a mesma `Idempotency-Key` ainda está em andamento
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Idempotency-Key in use."
+                erro: true
+                mensagenserro:
+                  - "A request with this Idempotency-Key is still being processed. Retry shortly."
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 409
+                data: []
+        '422':
+          description: >
+            Campo inválido (formato `{ message, errors }`), recebedor em status que não aceita dados
+            bancários (`mensagenserro` com `RECEIVER_NOT_ELIGIBLE_<STATUS>`) ou conta principal bloqueada
+            por saque em andamento (`mensagenserro` com a chave `primary_bank_locked_by_withdrawal`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - $ref: '#/components/schemas/RecebedorKeyedErrorResponse'
+                  - $ref: '#/components/schemas/ValidationErrorResponse'
+              examples:
+                naoElegivel:
+                  summary: Recebedor não elegível
+                  value:
+                    mensagem: "Receiver is not eligible for bank-data submission while in status 'rejected'."
+                    erro: true
+                    mensagenserro:
+                      - "RECEIVER_NOT_ELIGIBLE_REJECTED"
+                    id: "00000000-0000-0000-0000-000000000000"
+                    codigoretorno: 422
+                    data: []
+                saqueEmAndamento:
+                  summary: Saque em andamento
+                  value:
+                    mensagem: "Bank cannot be stored as primary."
+                    erro: true
+                    mensagenserro:
+                      primary_bank_locked_by_withdrawal: "The primary bank account cannot be changed while a withdrawal of this receiver is in progress."
+                    id: "00000000-0000-0000-0000-000000000000"
+                    codigoretorno: 422
+                    data: []
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+    get:
+      tags: [Recebedores]
+      summary: Listar contas bancárias
+      description: >
+        Retorna as contas bancárias do recebedor em `data.banks`. A conta principal vem primeiro, e as
+        demais seguem da mais antiga para a mais recente. Contas removidas não aparecem.
+        Requer o header `account` com o código da conta.
+      operationId: listRecipientBankData
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+        - name: receiverCode
+          in: path
+          required: true
+          description: Código do recebedor
+          schema:
+            type: string
+            example: "re_4kT9pWq2Lx7ZbN1mRv5c"
+      responses:
+        '200':
+          description: Lista de contas bancárias
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecebedorBankListResponse'
+              example:
+                mensagem: "Bank data list."
+                erro: false
+                mensagenserro: []
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 200
+                data:
+                  banks:
+                    - code: "rb_8Hn2Qe5Tz1Vb7Ks3Wd9m"
+                      primary: true
+                      status: true
+                      holder_name: "Maria da Silva"
+                      holder_document: "12345678909"
+                      account_type: checking
+                      bank: "001"
+                      branch_number: "1234"
+                      branch_check_digit: "5"
+                      account_number: "123456"
+                      account_check_digit: "7"
+                      type_pix: cpf
+                      key_pix: "12345678909"
+                      created_at: "2026-11-30T10:00:00-03:00"
+                      updated_at: "2026-11-30T10:00:00-03:00"
+                    - code: "rb_Pq4Lm7Xc2Zr9Nt6Yb1Hs"
+                      primary: false
+                      status: true
+                      holder_name: "Maria da Silva"
+                      holder_document: "12345678909"
+                      account_type: savings
+                      bank: "999"
+                      branch_number: "4321"
+                      branch_check_digit: null
+                      account_number: "654321"
+                      account_check_digit: "0"
+                      type_pix: null
+                      key_pix: null
+                      created_at: "2026-11-30T11:00:00-03:00"
+                      updated_at: "2026-11-30T11:00:00-03:00"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: O recebedor não existe ou é de outra conta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Receiver not found."
+                erro: true
+                mensagenserro: []
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 404
+                data: []
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /v1/recipients/{receiverCode}/bank-data/{bankCode}:
+    patch:
+      tags: [Recebedores]
+      summary: Atualizar conta bancária
+      description: >
+        Altera apenas se a conta é a principal (`primary`) e se está ativa (`status`). Os dados da conta
+        não podem ser editados: para mudá-los, cadastre uma nova conta. Ao tornar uma conta principal, a
+        anterior deixa de ser. A conta principal não pode ser desmarcada nem desativada, uma conta inativa
+        não pode ser principal e a principal não pode ser trocada durante um saque do recebedor em
+        andamento. Requer o header `account` com o código da conta.
+      operationId: updateRecipientBankData
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+        - name: receiverCode
+          in: path
+          required: true
+          description: Código do recebedor
+          schema:
+            type: string
+            example: "re_4kT9pWq2Lx7ZbN1mRv5c"
+        - name: bankCode
+          in: path
+          required: true
+          description: Código da conta bancária
+          schema:
+            type: string
+            example: "rb_Pq4Lm7Xc2Zr9Nt6Yb1Hs"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecebedorBankDataUpdateRequest'
+            example:
+              primary: true
+      responses:
+        '200':
+          description: Conta atualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecebedorBankResponse'
+              example:
+                mensagem: "Bank data updated."
+                erro: false
+                mensagenserro: []
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 200
+                data:
+                  code: "rb_Pq4Lm7Xc2Zr9Nt6Yb1Hs"
+                  primary: true
+                  status: true
+                  holder_name: "Maria da Silva"
+                  holder_document: "12345678909"
+                  account_type: savings
+                  bank: "999"
+                  branch_number: "4321"
+                  branch_check_digit: null
+                  account_number: "654321"
+                  account_check_digit: "0"
+                  type_pix: null
+                  key_pix: null
+                  created_at: "2026-11-30T11:00:00-03:00"
+                  updated_at: "2026-11-30T12:00:00-03:00"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: O recebedor ou a conta não existe, ou é de outra conta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Receiver or bank not found."
+                erro: true
+                mensagenserro: []
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 404
+                data: []
+        '422':
+          description: >
+            Campo inválido (formato `{ message, errors }`) ou regra da conta principal violada.
+            `mensagenserro` traz uma das chaves `primary_bank_cannot_be_demoted`,
+            `primary_bank_cannot_be_deactivated`, `inactive_bank_cannot_be_primary` ou
+            `primary_bank_locked_by_withdrawal`.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/RecebedorKeyedErrorResponse'
+                  - $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                mensagem: "Bank cannot be updated."
+                erro: true
+                mensagenserro:
+                  primary_bank_cannot_be_deactivated: "The primary bank account cannot be deactivated. Promote another active bank to primary first."
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 422
+                data: []
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+    delete:
+      tags: [Recebedores]
+      summary: Remover conta bancária
+      description: >
+        Remove uma conta bancária do recebedor. A conta removida deixa de aparecer na listagem. Você não
+        pode remover a conta principal nem a única conta do recebedor (`409`).
+        Requer o header `account` com o código da conta.
+      operationId: deleteRecipientBankData
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+        - name: receiverCode
+          in: path
+          required: true
+          description: Código do recebedor
+          schema:
+            type: string
+            example: "re_4kT9pWq2Lx7ZbN1mRv5c"
+        - name: bankCode
+          in: path
+          required: true
+          description: Código da conta bancária
+          schema:
+            type: string
+            example: "rb_Pq4Lm7Xc2Zr9Nt6Yb1Hs"
+      responses:
+        '200':
+          description: Conta removida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecebedorBankDeleteResponse'
+              example:
+                mensagem: "Bank data removed."
+                erro: false
+                mensagenserro: []
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 200
+                data:
+                  code: "rb_Pq4Lm7Xc2Zr9Nt6Yb1Hs"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: O recebedor ou a conta não existe, ou é de outra conta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Receiver or bank not found."
+                erro: true
+                mensagenserro: []
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 404
+                data: []
+        '409':
+          description: A conta é a principal ou a única do recebedor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                principal:
+                  summary: Conta principal
+                  value:
+                    mensagem: "Bank cannot be removed."
+                    erro: true
+                    mensagenserro:
+                      - "The primary bank account cannot be deleted. Promote another bank to primary first."
+                    id: "00000000-0000-0000-0000-000000000000"
+                    codigoretorno: 409
+                    data: []
+                unica:
+                  summary: Única conta
+                  value:
+                    mensagem: "Bank cannot be removed."
+                    erro: true
+                    mensagenserro:
+                      - "A receiver must have at least one bank account. Add another bank before deleting this one."
+                    id: "00000000-0000-0000-0000-000000000000"
+                    codigoretorno: 409
+                    data: []
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /v1/recipients/{receiverCode}/kyc-link:
+    post:
+      tags: [Recebedores]
+      summary: Obter link de validação
+      description: >
+        Retorna o link de validação de identidade do recebedor, um por adquirente que exige a validação.
+        Um link ativo e dentro da validade é devolvido com `reused: true`. Senão, um novo link é gerado
+        (`reused: false`). Uma adquirente só entra na lista se o recebedor já está cadastrado nela, ela
+        exige validação de identidade e a validação ainda não foi aprovada. Sem nenhuma, `data.links` vem
+        vazio. A rota não tem corpo. Requer o header `account` com o código da conta.
+      operationId: createRecipientKycLink
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AccountHeader'
+        - name: receiverCode
+          in: path
+          required: true
+          description: Código do recebedor
+          schema:
+            type: string
+            example: "re_4kT9pWq2Lx7ZbN1mRv5c"
+      responses:
+        '200':
+          description: Links de validação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecebedorKycLinkResponse'
+              example:
+                mensagem: "KYC validation links retrieved."
+                erro: false
+                mensagenserro: []
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 200
+                data:
+                  links:
+                    - id: "6f1c2a7e-4b8d-4e3a-9c5f-1a2b3c4d5e6f"
+                      url: "https://example.com/kyc/abc123"
+                      status: active
+                      expires_at: "2026-12-07T10:00:00-03:00"
+                      reused: false
+        '400':
+          description: Nenhum link pôde ser gerado. `mensagenserro` traz o motivo informado pela adquirente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Algo aconteceu"
+                erro: true
+                mensagenserro:
+                  - "Não foi possível gerar o link de validação. Tente novamente."
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 400
+                data: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: O recebedor não existe ou é de outra conta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                mensagem: "Receiver not found."
+                erro: true
+                mensagenserro: []
+                id: "00000000-0000-0000-0000-000000000000"
+                codigoretorno: 404
+                data: []
+        '500':
+          $ref: '#/components/responses/ServerError'
 
   /v1/webhook-endpoints:
     get:
@@ -2657,6 +3628,81 @@ paths:
                   code: analysis_unavailable
                   message: The analysis could not be completed. Retry with the same Idempotency-Key.
 
+    get:
+      tags: [Análise de Fraude]
+      summary: Listar análises de risco
+      description: Lista as análises da conta, da mais recente para a mais antiga. Autenticada pela chave de API.
+      operationId: listRiskAnalyses
+      security:
+        - secretKeyAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: 'completed, unavailable ou failed'
+          schema:
+            type: string
+        - name: risk_level
+          in: query
+          required: false
+          description: 'low, medium ou high'
+          schema:
+            type: string
+        - name: external_reference
+          in: query
+          required: false
+          description: 'Referência enviada na análise'
+          schema:
+            type: string
+        - name: start_date
+          in: query
+          required: false
+          description: 'Criadas a partir desta data'
+          schema:
+            type: string
+        - name: end_date
+          in: query
+          required: false
+          description: 'Criadas até esta data'
+          schema:
+            type: string
+        - name: per_page
+          in: query
+          required: false
+          description: 'Itens por página (padrão 25, máximo 100)'
+          schema:
+            type: integer
+        - name: page
+          in: query
+          required: false
+          description: 'Página'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: '`{ object: list, data: [...], page, per_page, total }`; cada item é o objeto da análise'
+
+  /v1/fraud/risk-analyses/{code}:
+    get:
+      tags: [Análise de Fraude]
+      summary: Consultar análise de risco
+      description: Consulta uma análise da conta pelo id (fan_...). Autenticada pela chave de API.
+      operationId: getRiskAnalysis
+      security:
+        - secretKeyAuth: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Id da análise (fan_...)
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A análise
+        '404':
+          description: Análise inexistente ou de outra conta (resource_not_found)
+
   # ─────────────────────────────────────────────────────────────────
   # API V2
   # ─────────────────────────────────────────────────────────────────
@@ -3236,17 +4282,24 @@ paths:
         as autorizações. Para devolver um pagamento já pago, use o estorno da cobrança.
 
 
-        O status `requires_action` aparece em dois casos, diferenciados por `next_action.type`. Com
-        `pix_display_qr_code` (aguardando o pagamento do PIX), o cancelamento é aceito. Com `otp_confirmation`
+        O status `requires_action` aparece em três casos, diferenciados por `next_action.type`. Com
+        `pix_display_qr_code` ou `boleto_display_details` (aguardando o pagamento do PIX ou do boleto), o
+        cancelamento é aceito. Com `otp_confirmation`
         (aguardando o código de confirmação do antifraude), o cancelamento é recusado com 422
         `order_not_cancelable` (`type: invalid_request_error`): o pedido ainda não chegou à adquirente e nada é
         cobrado se o código não for confirmado.
 
 
         O cancelamento libera todos os pagamentos do pedido: desfaz as autorizações de cartão, estorna os
-        pagamentos já capturados e cancela o PIX pendente. Se algum pagamento não puder ser liberado na
-        adquirente, a resposta é 502 `order_cancel_incomplete`: o pedido não foi cancelado e continua aberto.
+        pagamentos já capturados e cancela o PIX ou o boleto pendente. Se algum pagamento não puder ser liberado
+        na adquirente, a resposta é 502 `order_cancel_incomplete`: o pedido não foi cancelado e continua aberto.
         Repita o cancelamento.
+
+
+        Os pagamentos pendentes são cancelados primeiro. Se um deles for pago durante o cancelamento, nenhuma
+        autorização de cartão é desfeita e a resposta é 409 `order_paid_during_cancellation`: o pedido não foi
+        cancelado. Com sucesso, são enviados o webhook `order.canceled` (só v2), uma única vez, e um
+        `charge.canceled` para cada pagamento pendente cancelado.
       operationId: v2CancelOrder
       security:
         - secretKeyAuth: []
@@ -3297,7 +4350,36 @@ paths:
         '404':
           $ref: '#/components/responses/V2OrderNotFound'
         '409':
-          $ref: '#/components/responses/V2OrderOperationConflict'
+          description: >
+            Outra operação do pedido ou requisição com a mesma `Idempotency-Key` em andamento, ou um pagamento
+            pendente foi pago durante o cancelamento (`order_paid_during_cancellation`). Neste último caso, o
+            pedido não foi cancelado: consulte-o antes de tentar de novo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+              examples:
+                order_paid_during_cancellation:
+                  summary: Pagamento confirmado durante o cancelamento
+                  value:
+                    error:
+                      type: invalid_request_error
+                      code: order_paid_during_cancellation
+                      message: Um pagamento deste pedido foi confirmado durante o cancelamento, então o pedido não foi cancelado.
+                order_operation_in_progress:
+                  summary: Outra operação do pedido em andamento
+                  value:
+                    error:
+                      type: invalid_request_error
+                      code: order_operation_in_progress
+                      message: Este pedido já está sendo capturado, cancelado ou confirmado. Tente novamente em instantes.
+                idempotency_key_in_use:
+                  summary: Idempotency-Key em andamento
+                  value:
+                    error:
+                      type: idempotency_error
+                      code: idempotency_key_in_use
+                      message: Uma requisição com esta Idempotency-Key ainda está em processamento. Tente novamente em instantes.
         '422':
           description: O pedido não pode ser cancelado no status atual
           content:
@@ -3852,9 +4934,9 @@ paths:
         primeira fatura for recusada, a resposta é 402 e a assinatura fica `incomplete_expired`.
 
 
-        **Intervalo.** `interval` é `day` ou `week`, com `interval_count`. Não existe mês de calendário: uma
-        cobrança "mensal" é `day` × 30 e a data desliza em relação ao dia do mês. O intervalo total não pode
-        passar de 365 dias.
+        **Intervalo.** `interval` é `day`, `week`, `month` ou `year`, com `interval_count`. Em `month` e `year`, a
+        cobrança cai sempre no mesmo dia do mês, contado a partir da primeira cobrança (no último dia do mês
+        quando ele não existe). O intervalo total não pode passar de 365 dias, contando `month` como 30 dias.
 
 
         **Regras.** Valores fixos de `discounts` e `increments` são inteiros em centavos; descontos percentuais
@@ -4138,17 +5220,40 @@ paths:
       tags: [Assinaturas (v2)]
       summary: Cancelar assinatura
       description: >
-        Cancela uma assinatura `active`, `past_due` ou `suspended`. Nenhuma nova fatura é gerada depois do
-        cancelamento.
+        Cancela agora uma assinatura `scheduled`, `incomplete`, `active`, `past_due` ou `suspended`, ou, com
+        `at_period_end: true`, agenda o cancelamento para a data da próxima cobrança (só em `scheduled`,
+        `incomplete` ou `active`). Cancelada agora: `subscription.canceled`. Agendada: a assinatura mantém o
+        status, traz `cancellation_details` e dispara `subscription.updated`; nenhuma fatura nova é gerada até a
+        data. Para desfazer o agendamento, use `DELETE /v2/subscriptions/{id}/cancel`.
       operationId: v2CancelSubscription
       security:
         - secretKeyAuth: []
       parameters:
         - $ref: '#/components/parameters/V2Id'
         - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                at_period_end:
+                  type: boolean
+                  default: false
+                  description: '`true` agenda o cancelamento para o fim do período atual'
+                cancel_pending_charges:
+                  type: boolean
+                  default: true
+                  description: >
+                    Cancela as cobranças pendentes das faturas antes de cancelar a assinatura. Se a adquirente
+                    recusar uma delas, nada é cancelado (502 `subscription_charges_not_canceled`). Com `false`, elas
+                    continuam pagáveis. No agendamento, vale para a data do cancelamento.
+            example:
+              at_period_end: true
       responses:
         '200':
-          description: Assinatura cancelada
+          description: Assinatura cancelada ou com cancelamento agendado
           content:
             application/json:
               schema:
@@ -4188,6 +5293,60 @@ paths:
           $ref: '#/components/responses/V2ThrottleExceeded'
         '500':
           $ref: '#/components/responses/V2ServerError'
+        '502':
+          description: >
+            A adquirente recusou cancelar uma cobrança pendente (`subscription_charges_not_canceled`) ou o boleto já
+            emitido para o próximo ciclo (`subscription_boleto_not_canceled`). A assinatura não foi alterada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+              example:
+                error:
+                  type: api_error
+                  code: subscription_charges_not_canceled
+                  message: A adquirente não cancelou uma cobrança pendente desta assinatura, então nada foi cancelado. Tente novamente em instantes ou envie cancel_pending_charges como false para cancelar a assinatura mantendo as cobranças pendentes.
+                  param: cancel_pending_charges
+
+    delete:
+      tags: [Assinaturas (v2)]
+      summary: Desfazer cancelamento agendado
+      description: >
+        Desfaz um cancelamento agendado com `at_period_end: true`. Só é aceito enquanto a assinatura está em
+        andamento e a data ainda não chegou (senão, 422 `subscription_cancel_not_scheduled`). A assinatura volta
+        com `cancellation_details: null` e dispara `subscription.updated`.
+      operationId: v2RevokeSubscriptionCancel
+      security:
+        - secretKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/V2Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Agendamento desfeito
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Subscription'
+        '401':
+          $ref: '#/components/responses/V2Unauthorized'
+        '404':
+          $ref: '#/components/responses/V2SubscriptionNotFound'
+        '409':
+          $ref: '#/components/responses/V2IdempotencyInUse'
+        '422':
+          description: Não há cancelamento agendado que ainda possa ser desfeito
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+              example:
+                error:
+                  type: invalid_request_error
+                  code: subscription_cancel_not_scheduled
+                  message: "Esta assinatura não tem um cancelamento agendado que ainda possa ser desfeito: ela não está ativa ou a data do cancelamento já chegou."
+        '429':
+          $ref: '#/components/responses/V2ThrottleExceeded'
 
   /v2/subscriptions/{id}/payment-method:
     put:
@@ -4364,6 +5523,401 @@ paths:
           $ref: '#/components/responses/V2ThrottleExceeded'
         '500':
           $ref: '#/components/responses/V2ServerError'
+
+    delete:
+      tags: [Assinaturas (v2)]
+      summary: Cancelar item da assinatura
+      description: >
+        Remove um item ativo pelo `code`. Uma fatura já criada mantém o item; as seguintes deixam de cobrá-lo, e
+        os descontos e acréscimos ligados a ele são removidos. Dispara `subscription.updated`. Cancelar o último
+        item ativo cancela a assinatura, com `cancellation_details` = `{ reason: items_canceled, source: api }`, e
+        dispara `subscription.canceled`.
+      operationId: v2CancelSubscriptionItem
+      security:
+        - secretKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/V2Id'
+        - name: code
+          in: path
+          required: true
+          description: Código do item na assinatura
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Item cancelado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Subscription'
+        '401':
+          $ref: '#/components/responses/V2Unauthorized'
+        '404':
+          description: Assinatura ou item ativo inexistente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+        '409':
+          $ref: '#/components/responses/V2IdempotencyInUse'
+        '422':
+          description: >
+            `subscription_not_editable` (status não permite), `subscription_not_migrated` ou
+            `subscription_has_fixed_split` (split em valor fixo e o item não é o último)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+        '429':
+          $ref: '#/components/responses/V2ThrottleExceeded'
+
+  /v2/subscriptions/{id}/items:
+    post:
+      tags: [Assinaturas (v2)]
+      summary: Adicionar item à assinatura
+      description: >
+        Adiciona um item que entra na próxima fatura, sem cobrança proporcional. O ciclo do item, se enviado,
+        precisa ser igual ou múltiplo do ciclo da assinatura, na mesma família (`day`/`week` ou `month`/`year`).
+        Dispara `subscription.updated`.
+      operationId: v2AddSubscriptionItem
+      security:
+        - secretKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/V2Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, description, quantity, amount]
+              properties:
+                code:
+                  type: string
+                  maxLength: 255
+                  description: Único na assinatura, inclusive entre itens cancelados
+                description:
+                  type: string
+                  maxLength: 255
+                quantity:
+                  type: integer
+                  minimum: 1
+                amount:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000000
+                  description: Valor unitário, em centavos
+                interval:
+                  type: string
+                  enum: [day, week, month, year]
+                interval_count:
+                  type: integer
+                  minimum: 1
+                  description: Obrigatório com `interval`
+                cycles:
+                  type: integer
+                  minimum: 1
+                  nullable: true
+                  description: Quantas vezes o item é cobrado
+            example:
+              code: suporte-premium
+              description: Suporte premium
+              quantity: 1
+              amount: 15000
+              interval: month
+              interval_count: 3
+      responses:
+        '200':
+          description: Item adicionado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Subscription'
+        '401':
+          $ref: '#/components/responses/V2Unauthorized'
+        '404':
+          $ref: '#/components/responses/V2SubscriptionNotFound'
+        '422':
+          description: >
+            `validation_error`, `subscription_item_already_exists`, `interval_not_aligned`, `subscription_not_editable`, `subscription_not_migrated` ou `subscription_has_fixed_split`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+        '429':
+          $ref: '#/components/responses/V2ThrottleExceeded'
+
+  /v2/subscriptions/{id}/upcoming-invoice:
+    get:
+      tags: [Assinaturas (v2)]
+      summary: Consultar próxima fatura
+      description: >
+        Prévia da próxima fatura que a assinatura vai gerar, depois de qualquer fatura em aberto. Nada é cobrado.
+        Os valores ficam na moeda da assinatura.
+      operationId: v2RetrieveUpcomingInvoice
+      security:
+        - secretKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/V2Id'
+      responses:
+        '200':
+          description: Prévia da próxima fatura
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    enum: [upcoming_invoice]
+                  subscription:
+                    type: string
+                  subscription_external_reference:
+                    type: string
+                    nullable: true
+                  number:
+                    type: integer
+                  billing_at:
+                    type: string
+                    description: Data prevista da cobrança (ISO 8601)
+                  currency:
+                    type: string
+                  amount:
+                    type: integer
+                    description: Valor previsto, em centavos, com descontos e acréscimos
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string }
+                        description: { type: string }
+                        quantity: { type: integer }
+                        amount: { type: integer, description: Valor unitário em centavos }
+                        amount_total: { type: integer }
+                        period_start: { type: string }
+                        period_end: { type: string }
+                  discounts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/V2UpcomingInvoiceAdjustment'
+                  increments:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/V2UpcomingInvoiceAdjustment'
+        '401':
+          $ref: '#/components/responses/V2Unauthorized'
+        '404':
+          $ref: '#/components/responses/V2SubscriptionNotFound'
+        '422':
+          description: >
+            `subscription_no_upcoming_invoice` (nada mais será cobrado: assinatura fora de andamento ou atraso, sem próxima cobrança ou com cancelamento agendado) ou `subscription_not_migrated`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+
+  /v2/subscriptions/{id}/discounts:
+    post:
+      tags: [Assinaturas (v2)]
+      summary: Adicionar desconto
+      description: >
+        Adiciona um desconto que vale a partir da próxima fatura. Responde a assinatura, com o novo ajuste em
+        `discounts[]` (`id` `adj_...`, `cycles`, `cycles_applied`), e dispara `subscription.updated`.
+      operationId: v2AddSubscriptionDiscount
+      security:
+        - secretKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/V2Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, value]
+              properties:
+                type:
+                  type: string
+                  enum: [fixed, percentage]
+                value:
+                  type: number
+                  exclusiveMinimum: 0
+                  description: Em `fixed`, inteiro em centavos. Em `percentage`, no máximo 100
+                cycles:
+                  type: integer
+                  minimum: 1
+                  nullable: true
+                  description: Em quantas faturas o ajuste vale. Sem ele, vale enquanto a assinatura durar
+                item_code:
+                  type: string
+                  nullable: true
+                  description: Aplica o ajuste só sobre o valor desse item ativo
+            example:
+              type: percentage
+              value: 20
+              cycles: 3
+      responses:
+        '200':
+          description: Desconto adicionado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Subscription'
+        '401':
+          $ref: '#/components/responses/V2Unauthorized'
+        '404':
+          $ref: '#/components/responses/V2SubscriptionNotFound'
+        '422':
+          description: >
+            `validation_error`, `adjustment_item_not_found` (`item_code` fora dos itens ativos), `subscription_not_adjustable`, `subscription_not_migrated` ou `split_not_combinable_with_adjustments`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+        '429':
+          $ref: '#/components/responses/V2ThrottleExceeded'
+
+  /v2/subscriptions/{id}/discounts/{code}:
+    delete:
+      tags: [Assinaturas (v2)]
+      summary: Remover desconto
+      description: >
+        Remove o desconto pelo `id` (`adj_...`). Uma fatura já criada mantém o ajuste; as seguintes não o
+        aplicam. Dispara `subscription.updated`.
+      operationId: v2RemoveSubscriptionDiscount
+      security:
+        - secretKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/V2Id'
+        - name: code
+          in: path
+          required: true
+          description: 'O `id` do ajuste (`adj_...`)'
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Desconto removido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Subscription'
+        '401':
+          $ref: '#/components/responses/V2Unauthorized'
+        '404':
+          description: >
+            A assinatura não existe, ou não tem um ajuste ativo com esse `id` (`resource_missing`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+        '429':
+          $ref: '#/components/responses/V2ThrottleExceeded'
+
+  /v2/subscriptions/{id}/increments:
+    post:
+      tags: [Assinaturas (v2)]
+      summary: Adicionar acréscimo
+      description: >
+        Adiciona um acréscimo que vale a partir da próxima fatura. Responde a assinatura, com o novo ajuste em
+        `increments[]` (`id` `adj_...`, `cycles`, `cycles_applied`), e dispara `subscription.updated`.
+      operationId: v2AddSubscriptionIncrement
+      security:
+        - secretKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/V2Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, value]
+              properties:
+                type:
+                  type: string
+                  enum: [fixed, percentage]
+                value:
+                  type: number
+                  exclusiveMinimum: 0
+                  description: Em `fixed`, inteiro em centavos.
+                cycles:
+                  type: integer
+                  minimum: 1
+                  nullable: true
+                  description: Em quantas faturas o ajuste vale. Sem ele, vale enquanto a assinatura durar
+                item_code:
+                  type: string
+                  nullable: true
+                  description: Aplica o ajuste só sobre o valor desse item ativo
+            example:
+              type: percentage
+              value: 20
+              cycles: 3
+      responses:
+        '200':
+          description: Acréscimo adicionado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Subscription'
+        '401':
+          $ref: '#/components/responses/V2Unauthorized'
+        '404':
+          $ref: '#/components/responses/V2SubscriptionNotFound'
+        '422':
+          description: >
+            `validation_error`, `adjustment_item_not_found` (`item_code` fora dos itens ativos), `subscription_not_adjustable`, `subscription_not_migrated` ou `split_not_combinable_with_adjustments`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+        '429':
+          $ref: '#/components/responses/V2ThrottleExceeded'
+
+  /v2/subscriptions/{id}/increments/{code}:
+    delete:
+      tags: [Assinaturas (v2)]
+      summary: Remover acréscimo
+      description: >
+        Remove o acréscimo pelo `id` (`adj_...`). Uma fatura já criada mantém o ajuste; as seguintes não o
+        aplicam. Dispara `subscription.updated`.
+      operationId: v2RemoveSubscriptionIncrement
+      security:
+        - secretKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/V2Id'
+        - name: code
+          in: path
+          required: true
+          description: 'O `id` do ajuste (`adj_...`)'
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Acréscimo removido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Subscription'
+        '401':
+          $ref: '#/components/responses/V2Unauthorized'
+        '404':
+          description: >
+            A assinatura não existe, ou não tem um ajuste ativo com esse `id` (`resource_missing`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+        '429':
+          $ref: '#/components/responses/V2ThrottleExceeded'
 
   /v2/subscriptions/{id}/next-billing-date:
     put:
@@ -4627,7 +6181,38 @@ paths:
         '404':
           $ref: '#/components/responses/V2InvoiceNotFound'
         '409':
-          $ref: '#/components/responses/V2IdempotencyInUse'
+          description: >
+            `invoice_operation_in_progress`: a assinatura está sendo cobrada naquele instante (qualquer meio), ou
+            há uma tentativa da fatura criada nas últimas 24 h e ainda em andamento (cartão pendente, em
+            processamento ou autorizado; cartão aguardando o código de verificação enquanto ele vale, 15 minutos;
+            tentativa que ainda não chegou à adquirente, nos primeiros 10 minutos). PIX e boleto pendentes não
+            bloqueiam. Também `invoice_already_paid` (fatura já paga) e `idempotency_key_in_use`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/V2Error'
+              examples:
+                invoice_operation_in_progress:
+                  summary: Cobrança ou tentativa em andamento
+                  value:
+                    error:
+                      type: invalid_request_error
+                      code: invoice_operation_in_progress
+                      message: Um pagamento desta fatura já está em processamento. Tente novamente em instantes.
+                invoice_already_paid:
+                  summary: Fatura já paga
+                  value:
+                    error:
+                      type: invalid_request_error
+                      code: invoice_already_paid
+                      message: Esta fatura já está paga, então nenhuma nova cobrança foi criada.
+                idempotency_key_in_use:
+                  summary: Idempotency-Key em andamento
+                  value:
+                    error:
+                      type: idempotency_error
+                      code: idempotency_key_in_use
+                      message: Uma requisição com esta Idempotency-Key ainda está em processamento. Tente novamente em instantes.
         '422':
           description: Dados inválidos ou fatura que não pode ser paga
           content:
@@ -4819,7 +6404,10 @@ components:
       name: account
       in: header
       required: true
-      description: Código da conta à qual a operação se aplica
+      description: >
+        Código da conta à qual a operação se aplica. O usuário do token precisa ter vínculo com a conta. Se a
+        requisição também trouxer o header `Account-Code` ou o código da conta na URL, todos precisam indicar a
+        mesma conta. Conta ausente, divergente ou sem vínculo responde 422.
       schema:
         type: string
         example: "acc_abc123xyz"
@@ -5359,6 +6947,558 @@ components:
               merchant_message: O pagamento não foi concluído. Oriente o comprador a revisar os dados informados ou tentar outro meio de pagamento.
 
   schemas:
+    # ── Recebedores ──────────────────────────────────────────────
+
+    RecebedorBankAccountInput:
+      type: object
+      required: [bank, branch_number, account_number, account_type, holder_name, holder_document]
+      properties:
+        bank:
+          type: string
+          pattern: '^[0-9]{1,3}$'
+          description: Código do banco (1 a 3 dígitos)
+          example: "001"
+        branch_number:
+          type: string
+          pattern: '^[0-9]{1,4}$'
+          description: Agência (1 a 4 dígitos)
+          example: "1234"
+        branch_check_digit:
+          type: string
+          nullable: true
+          pattern: '^[0-9Xx]{1}$'
+          description: Dígito da agência (1 dígito ou X)
+          example: "5"
+        account_number:
+          type: string
+          pattern: '^[0-9]{1,13}$'
+          description: Número da conta (1 a 13 dígitos)
+          example: "123456"
+        account_check_digit:
+          type: string
+          nullable: true
+          pattern: '^[0-9Xx]{1,2}$'
+          description: Dígito da conta (1 ou 2 caracteres, dígitos ou X)
+          example: "7"
+        account_type:
+          type: string
+          enum: [checking, savings]
+          description: "`checking` (corrente) ou `savings` (poupança)"
+          example: checking
+        holder_name:
+          type: string
+          maxLength: 150
+          description: Nome do titular
+          example: "Maria da Silva"
+        holder_document:
+          type: string
+          maxLength: 20
+          description: CPF ou CNPJ válido do titular
+          example: "12345678909"
+        type_pix:
+          type: string
+          nullable: true
+          enum: [cpf, cnpj, phone, email, random_key]
+          description: Tipo da chave PIX
+          example: cpf
+        key_pix:
+          type: string
+          nullable: true
+          maxLength: 200
+          description: Chave PIX. Exige `type_pix` e precisa seguir o formato do tipo
+          example: "12345678909"
+        primary:
+          type: boolean
+          description: >
+            `true` para cadastrar a conta já como principal. A primeira conta do recebedor
+            é sempre a principal.
+          example: true
+
+    RecebedorAddressInput:
+      type: object
+      required: [street, neighborhood, city, state, zipcode]
+      properties:
+        street:
+          type: string
+          minLength: 3
+          maxLength: 150
+          example: "Rua das Flores"
+        number:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 20
+          example: "100"
+        complement:
+          type: string
+          nullable: true
+          minLength: 3
+          maxLength: 150
+          example: "Sala 2"
+        neighborhood:
+          type: string
+          minLength: 3
+          maxLength: 150
+          example: "Centro"
+        city:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: "São Paulo"
+        state:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: "SP"
+        zipcode:
+          type: string
+          minLength: 3
+          maxLength: 20
+          example: "01001000"
+
+    RecebedorMainPartnerInput:
+      type: object
+      description: Sócio-administrador. Obrigatório quando `type` é `corporation`
+      required: [document, name, mother_name, birthdate]
+      properties:
+        document:
+          type: string
+          description: CPF válido do sócio
+          example: "12345678909"
+        name:
+          type: string
+          minLength: 3
+          maxLength: 150
+          example: "Maria da Silva"
+        mother_name:
+          type: string
+          minLength: 3
+          maxLength: 150
+          example: "Ana da Silva"
+        birthdate:
+          type: string
+          format: date
+          description: Data de nascimento, anterior a hoje
+          example: "1990-05-20"
+        email:
+          type: string
+          format: email
+          maxLength: 150
+          nullable: true
+          example: "maria@example.com"
+        monthly_income:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: Renda mensal em centavos
+          example: 500000
+        professional_occupation:
+          type: string
+          minLength: 3
+          maxLength: 150
+          nullable: true
+          example: "Administradora"
+
+    RecebedorCreateRequest:
+      type: object
+      required: [register_information]
+      properties:
+        external_reference_code:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: Seu identificador para o recebedor
+          example: "parceiro-123"
+        register_information:
+          type: object
+          required: [type, document, email, phone, main_address]
+          description: >
+            Dados cadastrais. Para `individual`, `name`, `mother_name`, `birthdate`,
+            `professional_occupation` e `monthly_income` são obrigatórios. Para `corporation`,
+            `company_name`, `trading_name`, `annual_revenue` e `main_partner` são obrigatórios.
+          properties:
+            type:
+              type: string
+              enum: [individual, corporation]
+              example: individual
+            document:
+              type: string
+              description: CPF válido para `individual` ou CNPJ válido para `corporation`
+              example: "12345678909"
+            email:
+              type: string
+              format: email
+              maxLength: 150
+              example: "maria@example.com"
+            phone:
+              type: string
+              description: >
+                Telefone brasileiro com DDD, de 10 a 13 dígitos. Com DDI, começa com `55`.
+                Depois do DDD, 8 ou 9 dígitos.
+              example: "11987654321"
+            main_address:
+              $ref: '#/components/schemas/RecebedorAddressInput'
+            name:
+              type: string
+              minLength: 3
+              maxLength: 150
+              description: Nome completo (pessoa física)
+              example: "Maria da Silva"
+            mother_name:
+              type: string
+              minLength: 3
+              maxLength: 150
+              description: Nome da mãe (pessoa física)
+              example: "Ana da Silva"
+            birthdate:
+              type: string
+              format: date
+              description: Data de nascimento, anterior a hoje (pessoa física)
+              example: "1990-05-20"
+            professional_occupation:
+              type: string
+              minLength: 3
+              maxLength: 150
+              description: Profissão (pessoa física)
+              example: "Designer"
+            monthly_income:
+              type: integer
+              minimum: 0
+              description: Renda mensal em centavos (pessoa física)
+              example: 500000
+            company_name:
+              type: string
+              minLength: 3
+              maxLength: 150
+              description: Razão social (pessoa jurídica)
+              example: "Empresa Exemplo Ltda"
+            trading_name:
+              type: string
+              minLength: 3
+              maxLength: 150
+              description: Nome fantasia (pessoa jurídica)
+              example: "Exemplo"
+            annual_revenue:
+              type: integer
+              minimum: 0
+              description: Faturamento anual em centavos (pessoa jurídica)
+              example: 120000000
+            main_partner:
+              $ref: '#/components/schemas/RecebedorMainPartnerInput'
+        default_bank_account:
+          $ref: '#/components/schemas/RecebedorBankAccountInput'
+
+    RecebedorBankDataCreateRequest:
+      type: object
+      required: [default_bank_account]
+      properties:
+        default_bank_account:
+          $ref: '#/components/schemas/RecebedorBankAccountInput'
+
+    RecebedorBankDataUpdateRequest:
+      type: object
+      properties:
+        primary:
+          type: boolean
+          description: "`true` para tornar a conta principal"
+          example: true
+        status:
+          type: boolean
+          description: "`true` para ativar a conta, `false` para desativar"
+          example: true
+
+    RecebedorBankAccount:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Código da conta bancária
+          example: "rb_8Hn2Qe5Tz1Vb7Ks3Wd9m"
+        primary:
+          type: boolean
+          description: "`true` para a conta principal"
+          example: true
+        status:
+          type: boolean
+          description: "`true` para conta ativa, `false` para inativa"
+          example: true
+        holder_name:
+          type: string
+          example: "Maria da Silva"
+        holder_document:
+          type: string
+          example: "12345678909"
+        account_type:
+          type: string
+          enum: [checking, savings]
+          example: checking
+        bank:
+          type: string
+          example: "001"
+        branch_number:
+          type: string
+          example: "1234"
+        branch_check_digit:
+          type: string
+          nullable: true
+          example: "5"
+        account_number:
+          type: string
+          example: "123456"
+        account_check_digit:
+          type: string
+          nullable: true
+          example: "7"
+        type_pix:
+          type: string
+          nullable: true
+          example: cpf
+        key_pix:
+          type: string
+          nullable: true
+          example: "12345678909"
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-11-30T10:00:00-03:00"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-11-30T10:00:00-03:00"
+
+    RecebedorKycLink:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Identificador do link
+          example: "6f1c2a7e-4b8d-4e3a-9c5f-1a2b3c4d5e6f"
+        url:
+          type: string
+          description: Link que o recebedor abre para validar a identidade
+          example: "https://example.com/kyc/abc123"
+        status:
+          type: string
+          description: Status do link
+          example: active
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-12-07T10:00:00-03:00"
+        reused:
+          type: boolean
+          description: "`true` quando o link já existia, `false` quando foi gerado agora"
+          example: false
+
+    RecebedorCreateResponse:
+      type: object
+      properties:
+        mensagem:
+          type: string
+          example: "Recebedor cadastrado com sucesso."
+        erro:
+          type: boolean
+          example: false
+        mensagenserro:
+          type: array
+          items:
+            type: string
+          example: []
+        codigoretorno:
+          type: integer
+          example: 200
+        id:
+          type: string
+          example: "00000000-0000-0000-0000-000000000000"
+        data:
+          type: object
+          properties:
+            code:
+              type: string
+              description: Código do recebedor. Use como `receiver_code` no split
+              example: "re_4kT9pWq2Lx7ZbN1mRv5c"
+            bank_code:
+              type: string
+              description: Código da conta bancária. Só quando `default_bank_account` é enviado
+              example: "rb_8Hn2Qe5Tz1Vb7Ks3Wd9m"
+            status:
+              type: string
+              enum: [processing]
+              description: Só quando `default_bank_account` é enviado
+              example: processing
+
+    RecebedorBankDataProcessingResponse:
+      type: object
+      properties:
+        mensagem:
+          type: string
+          example: "Bank data received. Processing has started and the final result will be communicated via webhook."
+        erro:
+          type: boolean
+          example: false
+        mensagenserro:
+          type: array
+          items:
+            type: string
+          example: []
+        codigoretorno:
+          type: integer
+          example: 200
+        id:
+          type: string
+          example: "00000000-0000-0000-0000-000000000000"
+        data:
+          type: object
+          properties:
+            code:
+              type: string
+              description: Código do recebedor
+              example: "re_4kT9pWq2Lx7ZbN1mRv5c"
+            bank_code:
+              type: string
+              description: Código da conta cadastrada
+              example: "rb_8Hn2Qe5Tz1Vb7Ks3Wd9m"
+            status:
+              type: string
+              enum: [processing]
+              example: processing
+
+    RecebedorBankListResponse:
+      type: object
+      properties:
+        mensagem:
+          type: string
+          example: "Bank data list."
+        erro:
+          type: boolean
+          example: false
+        mensagenserro:
+          type: array
+          items:
+            type: string
+          example: []
+        codigoretorno:
+          type: integer
+          example: 200
+        id:
+          type: string
+          example: "00000000-0000-0000-0000-000000000000"
+        data:
+          type: object
+          properties:
+            banks:
+              type: array
+              items:
+                $ref: '#/components/schemas/RecebedorBankAccount'
+
+    RecebedorBankResponse:
+      type: object
+      properties:
+        mensagem:
+          type: string
+          example: "Bank data updated."
+        erro:
+          type: boolean
+          example: false
+        mensagenserro:
+          type: array
+          items:
+            type: string
+          example: []
+        codigoretorno:
+          type: integer
+          example: 200
+        id:
+          type: string
+          example: "00000000-0000-0000-0000-000000000000"
+        data:
+          $ref: '#/components/schemas/RecebedorBankAccount'
+
+    RecebedorBankDeleteResponse:
+      type: object
+      properties:
+        mensagem:
+          type: string
+          example: "Bank data removed."
+        erro:
+          type: boolean
+          example: false
+        mensagenserro:
+          type: array
+          items:
+            type: string
+          example: []
+        codigoretorno:
+          type: integer
+          example: 200
+        id:
+          type: string
+          example: "00000000-0000-0000-0000-000000000000"
+        data:
+          type: object
+          properties:
+            code:
+              type: string
+              description: Código da conta removida
+              example: "rb_8Hn2Qe5Tz1Vb7Ks3Wd9m"
+
+    RecebedorKycLinkResponse:
+      type: object
+      properties:
+        mensagem:
+          type: string
+          example: "KYC validation links retrieved."
+        erro:
+          type: boolean
+          example: false
+        mensagenserro:
+          type: array
+          items:
+            type: string
+          example: []
+        codigoretorno:
+          type: integer
+          example: 200
+        id:
+          type: string
+          example: "00000000-0000-0000-0000-000000000000"
+        data:
+          type: object
+          properties:
+            links:
+              type: array
+              description: Um link por adquirente que exige validação. Vazio quando nenhuma se encaixa
+              items:
+                $ref: '#/components/schemas/RecebedorKycLink'
+
+    RecebedorKeyedErrorResponse:
+      type: object
+      description: >
+        Envelope de erro da v1 em que `mensagenserro` é um objeto, com um motivo em cada chave.
+      properties:
+        mensagem:
+          type: string
+          example: "Bank cannot be updated."
+        erro:
+          type: boolean
+          example: true
+        mensagenserro:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            primary_bank_cannot_be_demoted: "The primary bank account cannot be unset directly. Promote another active bank to primary instead."
+        codigoretorno:
+          type: integer
+          example: 422
+        id:
+          type: string
+          example: "00000000-0000-0000-0000-000000000000"
+        data:
+          type: array
+          example: []
+
 
     # ── API v2 ─────────────────────────────────────────────────────
 
@@ -5433,7 +7573,7 @@ components:
               example: "999999999"
         document:
           type: object
-          description: Documento do comprador (opcional no pedido)
+          description: Documento do comprador. Opcional no pedido, exceto no boleto, que exige CPF ou CNPJ válido
           properties:
             type:
               type: string
@@ -5450,8 +7590,10 @@ components:
         address:
           type: object
           description: >
-            Endereço do comprador. Todos os campos são opcionais e um endereço parcial é aceito: o pedido é criado
-            mesmo assim. Difere da assinatura, onde enviar o endereço obriga a preencher o conjunto completo.
+            Endereço do comprador. Em cartão e PIX, todos os campos são opcionais e um endereço parcial é aceito: o
+            pedido é criado mesmo assim. No boleto, `zip_code`, `street`, `number`, `neighborhood`, `city` e
+            `state` são obrigatórios. Difere da assinatura, onde enviar o endereço obriga a preencher o conjunto
+            completo.
           properties:
             zip_code:
               type: string
@@ -5674,9 +7816,11 @@ components:
       properties:
         type:
           type: string
-          enum: [card, pix]
+          enum: [card, pix, boleto]
           default: card
-          description: Meio de pagamento. Sem `type`, o pagamento é tratado como cartão
+          description: >
+            Meio de pagamento. Sem `type`, o pagamento é tratado como cartão. O boleto precisa ser o único
+            pagamento do pedido (senão, 422 `unsupported_payment_method_combination`).
         amount:
           type: integer
           minimum: 1
@@ -5703,6 +7847,8 @@ components:
             86400 (24 horas), porque o cartão fica pré-autorizado até o PIX ser pago. Se o PIX expirar, as
             autorizações dos cartões são liberadas e o pedido é cancelado (`order.failed`).
           example: 3600
+        boleto:
+          $ref: '#/components/schemas/V2BoletoInput'
         split:
           type: array
           description: >
@@ -5810,6 +7956,100 @@ components:
           description: Data e hora de expiração do QR Code, no formato `AAAA-MM-DD HH:MM:SS`, sem indicação de fuso
           example: "2026-09-14 16:00:00"
 
+    V2BoletoLateFee:
+      type: object
+      required: [percentage, starts_after_days]
+      properties:
+        percentage:
+          type: number
+          exclusiveMinimum: 0
+          description: Percentual, com até 2 casas decimais
+          example: 2
+        starts_after_days:
+          type: integer
+          minimum: 1
+          description: >
+            Dias depois do vencimento em que o encargo começa. No máximo igual a `payable_after_due_days`; acima
+            disso, 422 `boleto_late_fee_outside_window`.
+          example: 1
+
+    V2BoletoInput:
+      type: object
+      description: >
+        Condições do boleto. Todos os campos são opcionais. O boleto só é aceito em BRL, como único pagamento do
+        pedido, com `customer.document` (CPF ou CNPJ) e o endereço completo do pagador.
+      properties:
+        due_days:
+          type: integer
+          minimum: 1
+          maximum: 30
+          default: 3
+          description: Dias até o vencimento, contados a partir da data de emissão
+        instructions:
+          type: string
+          maxLength: 256
+          description: Texto impresso no boleto
+        payable_after_due_days:
+          type: integer
+          minimum: 1
+          maximum: 30
+          default: 5
+          description: Dias em que o boleto ainda pode ser pago depois do vencimento. Depois disso, ele expira
+        interest:
+          allOf:
+            - $ref: '#/components/schemas/V2BoletoLateFee'
+          description: Juros de mora, em percentual **ao mês** (máximo `1`, teto provisório), proporcionais aos dias de atraso
+        fine:
+          allOf:
+            - $ref: '#/components/schemas/V2BoletoLateFee'
+          description: Multa por atraso, em percentual sobre o valor (máximo `2`)
+
+    V2Boleto:
+      type: object
+      description: Boleto emitido para o pagamento
+      properties:
+        line:
+          type: string
+          description: Linha digitável
+          example: 00190.00009 01234.567890 12345.678901 1 00000000019700
+        barcode:
+          type: string
+          description: Código de barras, só os números
+          example: "00191000000000197000000001234567890123456789"
+        barcode_url:
+          type: string
+          description: URL da imagem do código de barras
+        url:
+          type: string
+          description: URL do PDF do boleto
+        due_date:
+          type: string
+          format: date
+          description: Vencimento (`AAAA-MM-DD`)
+          example: "2026-11-30"
+        payable_after_due_days:
+          type: integer
+          description: Dias em que o boleto ainda pode ser pago depois do vencimento
+          example: 5
+        interest:
+          allOf:
+            - $ref: '#/components/schemas/V2BoletoLateFee'
+          nullable: true
+        fine:
+          allOf:
+            - $ref: '#/components/schemas/V2BoletoLateFee'
+          nullable: true
+        amount_paid:
+          type: integer
+          nullable: true
+          description: Valor efetivamente pago, em centavos. `null` até o pagamento
+        surcharge_amount:
+          type: integer
+          nullable: true
+          description: >
+            Quanto foi pago acima do valor do boleto (juros e multa juntos), em centavos. `0` sem acréscimo,
+            `null` até o pagamento
+
     V2PaymentIntent:
       type: object
       description: >
@@ -5824,9 +8064,10 @@ components:
           enum: [payment_intent]
         status:
           type: string
-          enum: [requires_action, requires_capture, processing, paid, failed, canceled, refund_processing, partially_refunded, refunded, chargeback]
+          enum: [requires_action, requires_capture, processing, paid, failed, canceled, expired, refund_processing, partially_refunded, refunded, chargeback]
           description: >
-            `requires_action`: PIX aguardando pagamento ou verificação por código. `requires_capture`: cartão
+            `expired`: PIX ou boleto expirado sem pagamento.
+            `requires_action`: PIX ou boleto aguardando pagamento, ou verificação por código. `requires_capture`: cartão
             autorizado, aguardando captura. `processing`: em processamento. `paid`: pago. `failed`: recusado.
             `canceled`: cancelado. `refund_processing`: estorno em processamento. `partially_refunded` e
             `refunded`: estornado em parte ou totalmente. `chargeback`: contestado pelo portador.
@@ -5873,6 +8114,8 @@ components:
               $ref: '#/components/schemas/V2PaymentCard'
             pix:
               $ref: '#/components/schemas/V2Pix'
+            boleto:
+              $ref: '#/components/schemas/V2Boleto'
 
     V2PaymentCard:
       type: object
@@ -5907,15 +8150,20 @@ components:
     V2NextAction:
       type: object
       description: >
-        O que precisa acontecer para o pagamento seguir. `pix_display_qr_code`: exiba o QR Code para o pagador.
+        O que precisa acontecer para o pagamento seguir. `pix_display_qr_code`: exiba o QR Code para o pagador. `boleto_display_details`: envie a linha digitável
+        ou o PDF do boleto ao pagador.
         `otp_confirmation`: a análise de fraude pediu verificação — nada é cobrado até o código ser confirmado
         na rota `/confirm`.
       properties:
         type:
           type: string
-          enum: [pix_display_qr_code, otp_confirmation]
+          enum: [pix_display_qr_code, boleto_display_details, otp_confirmation]
         pix:
           $ref: '#/components/schemas/V2Pix'
+        boleto:
+          allOf:
+            - $ref: '#/components/schemas/V2Boleto'
+          description: Presente quando `type` é `boleto_display_details`
         otp:
           type: object
           description: Presente quando `type` é `otp_confirmation`
@@ -6049,9 +8297,10 @@ components:
           example: null
         status:
           type: string
-          enum: [pending, paid, refund_processing, partially_refunded, refunded, chargeback, failed]
+          enum: [pending, paid, refund_processing, partially_refunded, refunded, chargeback, failed, expired]
           description: >
-            `failed` também cobre cobranças canceladas e expiradas. `refund_processing`: um estorno foi pedido
+            `failed` também cobre cobranças canceladas e o boleto pago a menos. `expired`: PIX ou boleto expirado sem
+            pagamento. `refund_processing`: um estorno foi pedido
             e aguarda confirmação.
         paid:
           type: boolean
@@ -6075,6 +8324,8 @@ components:
               enum: [card, pix, boleto]
             card:
               $ref: '#/components/schemas/V2PaymentCard'
+            boleto:
+              $ref: '#/components/schemas/V2Boleto'
         payment_intent:
           type: string
           description: O `id` do pagamento correspondente no pedido ou na fatura
@@ -6279,7 +8530,9 @@ components:
       properties:
         type:
           type: string
-          enum: [card, pix]
+          enum: [card, pix, boleto]
+          description: >
+            Boleto exige `currency` BRL, `customer.document` com CPF ou CNPJ e `customer.address` completo.
         card:
           allOf:
             - $ref: '#/components/schemas/V2SubscriptionCardInput'
@@ -6296,6 +8549,22 @@ components:
           minimum: 1
           description: Tempo de expiração do QR Code, em segundos
           example: 3600
+        boleto:
+          allOf:
+            - $ref: '#/components/schemas/V2BoletoInput'
+            - type: object
+              properties:
+                issue_days_before_due:
+                  type: integer
+                  nullable: true
+                  minimum: 1
+                  maximum: 30
+                  description: >
+                    Dias corridos antes da data do ciclo em que o boleto de cada renovação é emitido. Somado a
+                    `payable_after_due_days`, precisa ser menor que o menor ciclo da assinatura (senão, 422
+                    `boleto_issue_days_invalid`). Sem ele, o boleto sai 2 dias úteis antes. O vencimento continua
+                    sendo a data do ciclo.
+          description: Condições do boleto de todas as faturas da assinatura
 
     V2CreateSubscriptionRequest:
       type: object
@@ -6334,10 +8603,10 @@ components:
             `currency`. Não é devolvido na resposta.
         interval:
           type: string
-          enum: [day, week]
+          enum: [day, week, month, year]
           description: >
-            Unidade do intervalo entre cobranças. Não existe mês de calendário: para uma cobrança mensal, use
-            `day` com `interval_count: 30` — a data desliza em relação ao dia do mês.
+            Unidade do intervalo entre cobranças. `month` e `year` são de calendário: a cobrança cai sempre no
+            mesmo dia do mês. Em `day`, a data desliza em relação ao dia do mês.
           example: week
         interval_count:
           type: integer
@@ -6359,8 +8628,25 @@ components:
           type: integer
           minimum: 1
           nullable: true
-          description: Número máximo de faturas. Ao pagar a última, a assinatura fica `completed`
+          description: Número máximo de faturas. Quando todas são pagas, a assinatura fica `completed`
           example: 12
+        installment_plan:
+          type: boolean
+          default: false
+          description: >
+            Venda parcelada em `max_invoices` cobranças. Exige `max_invoices` (senão, 422
+            `installment_plan_requires_max_invoices`) e, no cartão, `installments: 1` (senão, 422
+            `installment_plan_requires_single_installment`). A assinatura termina na última fatura. Não decide o
+            que acontece na inadimplência.
+        payment_failure_behavior:
+          type: string
+          enum: [cancel, suspend, keep_billing]
+          default: cancel
+          description: >
+            O que acontece quando as tentativas de cobrança de uma fatura se esgotam. `cancel`: a assinatura é
+            cancelada. `suspend`: fica `suspended` e a cobrança para até a fatura ser paga. `keep_billing`: fica
+            `suspended`, mas as próximas faturas continuam saindo nas datas; exige `max_invoices` (senão, 422
+            `payment_failure_behavior_requires_max_invoices`). Não pode ser alterado depois da criação.
         minimum_price:
           type: integer
           minimum: 0
@@ -6420,9 +8706,33 @@ components:
           properties:
             type:
               type: string
-              enum: [card, pix]
+              enum: [card, pix, boleto]
+              description: >
+                Boleto exige assinatura criada pela v2, em BRL, com CPF/CNPJ e endereço completo do cliente
+                (senão, 422 `boleto_subscription_not_v2`, `boleto_currency_not_supported` ou
+                `boleto_payer_incomplete`).
             card:
               $ref: '#/components/schemas/V2SubscriptionCardInput'
+            boleto:
+              allOf:
+                - $ref: '#/components/schemas/V2BoletoInput'
+                - type: object
+                  properties:
+                    issue_days_before_due:
+                      type: integer
+                      nullable: true
+                      minimum: 1
+                      maximum: 30
+                      description: >
+                        Dias corridos antes da data do ciclo em que o boleto de cada renovação é emitido. Somado a
+                        `payable_after_due_days`, precisa ser menor que o menor ciclo da assinatura (senão, 422
+                        `boleto_issue_days_invalid`). Sem ele, o boleto sai 2 dias úteis antes. O vencimento continua
+                        sendo a data do ciclo.
+              description: >
+                Em `PUT /v2/subscriptions/{id}/payment-method`, `issue_days_before_due` define a antecedência da
+                emissão das renovações; em `POST /v2/invoices/{id}/pay`, ele é aceito e ignorado.
+                Campos omitidos usam as condições atuais da assinatura. `interest` ou `fine` como `null` removem o
+                encargo.
         statement_descriptor:
           type: string
           maxLength: 50
@@ -6504,7 +8814,7 @@ components:
           nullable: true
         interval:
           type: string
-          enum: [day, week]
+          enum: [day, week, month, year]
         interval_count:
           type: integer
         billing_type:
@@ -6528,6 +8838,28 @@ components:
         max_invoices:
           type: integer
           nullable: true
+        installment_plan:
+          type: boolean
+          description: '`true` quando a assinatura é uma venda parcelada'
+        payment_failure_behavior:
+          type: string
+          enum: [cancel, suspend, keep_billing]
+          description: >
+            Sempre resolvido. Assinaturas criadas antes do campo seguem a regra antiga: com `max_invoices` e
+            falha em cartão ou PIX, `suspend`; caso contrário, `cancel`.
+        cancellation_details:
+          type: object
+          nullable: true
+          description: >
+            Motivo e origem de um cancelamento concluído ou agendado (`cancel_at`). `null` sem cancelamento e em
+            cancelamentos concluídos antes do campo existir.
+          properties:
+            reason:
+              type: string
+              enum: [requested, payment_failed, fraud_denied, items_canceled]
+            source:
+              type: string
+              enum: [api, panel, system]
         invoices_paid:
           type: integer
           description: Quantidade de faturas pagas
@@ -6540,7 +8872,32 @@ components:
           properties:
             type:
               type: string
-              enum: [card, pix]
+              enum: [card, pix, boleto]
+            boleto:
+              type: object
+              description: Presente quando `type` é `boleto`
+              properties:
+                due_days:
+                  type: integer
+                  example: 3
+                instructions:
+                  type: string
+                  nullable: true
+                payable_after_due_days:
+                  type: integer
+                  example: 5
+                interest:
+                  allOf:
+                    - $ref: '#/components/schemas/V2BoletoLateFee'
+                  nullable: true
+                fine:
+                  allOf:
+                    - $ref: '#/components/schemas/V2BoletoLateFee'
+                  nullable: true
+                issue_days_before_due:
+                  type: integer
+                  nullable: true
+                  description: Antecedência da emissão, em dias corridos. `null` = padrão de 2 dias úteis
             installments:
               type: integer
               description: Presente quando `type` é `card`
@@ -6611,6 +8968,9 @@ components:
           nullable: true
           description: Referência externa da assinatura, enviada na criação, ou `null`
           example: assinatura-2048
+        subscription_installment_plan:
+          type: boolean
+          description: '`true` quando a assinatura é uma venda parcelada'
         number:
           type: integer
           description: Número da fatura na assinatura
@@ -6686,6 +9046,24 @@ components:
           type: string
         failure_reason:
           $ref: '#/components/schemas/V2FailureReason'
+
+    V2UpcomingInvoiceAdjustment:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [fixed, percentage]
+        value:
+          type: number
+        invoice_number:
+          type: integer
+          nullable: true
+        item_code:
+          type: string
+          nullable: true
+        amount_applied:
+          type: integer
+          description: Valor efetivo do ajuste nessa fatura, em centavos
 
     V2InvoiceList:
       type: object
@@ -7818,6 +10196,12 @@ components:
           description: Número máximo de faturas a serem geradas (opcional, mín. 1)
           minimum: 1
           example: 12
+        installment_plan:
+          type: boolean
+          default: false
+          description: >
+            Venda parcelada em `max_invoices` cobranças. Exige `max_invoices` e, no cartão, `installments: 1`.
+            Erros (422): `installment_plan_requires_max_invoices` e `installment_plan_requires_single_installment`.
         minimum_price:
           type: integer
           nullable: true
@@ -9578,13 +11962,13 @@ components:
             Lista de eventos a monitorar. Valores aceitos:
             `welcome`, `email.confirmation`, `email.recovery`,
             `account.bank.update`, `account.team.invite`,
-            `order.paid`, `order.failed`, `order.refunded`, `order.challenged`, `order.unprocessed`, `order.chargeback`,
+            `order.paid`, `order.failed`, `order.refunded`, `order.canceled`, `order.challenged`, `order.unprocessed`, `order.chargeback`,
             `pix.generated`,
             `charge.created`, `charge.pending`, `charge.paid`, `charge.failed`, `charge.reproved`,
-            `charge.refunded`, `charge.partial_refunded`, `charge.expired`, `charge.canceled`, `charge.challenged`, `charge.chargeback`,
+            `charge.refunded`, `charge.partial_refunded`, `charge.expired`, `charge.canceled`, `charge.underpaid`, `charge.challenged`, `charge.chargeback`,
             `withdrawal.requested`,
             `purchase.many_failed`,
-            `subscription.canceled`, `subscription.delayed`, `subscription.regularized`,
+            `subscription.canceled`, `subscription.delayed`, `subscription.regularized`, `subscription.suspended`, `subscription.completed`, `subscription.updated`,
             `invoice.created`, `invoice.paid`, `invoice.failed`
           items:
             type: string
@@ -9597,6 +11981,7 @@ components:
               - order.paid
               - order.failed
               - order.refunded
+              - order.canceled
               - order.challenged
               - order.unprocessed
               - order.chargeback
@@ -9610,6 +11995,7 @@ components:
               - charge.partial_refunded
               - charge.expired
               - charge.canceled
+              - charge.underpaid
               - charge.challenged
               - charge.chargeback
               - withdrawal.requested
@@ -9617,6 +12003,9 @@ components:
               - subscription.canceled
               - subscription.delayed
               - subscription.regularized
+              - subscription.suspended
+              - subscription.completed
+              - subscription.updated
               - invoice.created
               - invoice.paid
               - invoice.failed
@@ -9645,6 +12034,7 @@ components:
               - order.paid
               - order.failed
               - order.refunded
+              - order.canceled
               - order.challenged
               - order.unprocessed
               - order.chargeback
@@ -9658,6 +12048,7 @@ components:
               - charge.partial_refunded
               - charge.expired
               - charge.canceled
+              - charge.underpaid
               - charge.challenged
               - charge.chargeback
               - withdrawal.requested
@@ -9665,6 +12056,9 @@ components:
               - subscription.canceled
               - subscription.delayed
               - subscription.regularized
+              - subscription.suspended
+              - subscription.completed
+              - subscription.updated
               - invoice.created
               - invoice.paid
               - invoice.failed

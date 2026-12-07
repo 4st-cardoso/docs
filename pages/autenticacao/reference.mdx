@@ -33,6 +33,32 @@ Faça uma requisição `POST /v1/login` com seu e-mail e senha. O token retornad
 
 ---
 
+## Conta da requisição
+
+As rotas da v1 que agem sobre uma conta exigem, além do token, o código da conta no header `account`:
+
+```http
+Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9...
+account: acc_abc123xyz
+```
+
+- O usuário do token precisa ter vínculo com essa conta. Sem vínculo, a resposta é `422`.
+- Sem nenhuma conta informada, a resposta também é `422`.
+- Se a requisição informar a conta em mais de um lugar (header `account`, header `Account-Code` ou código da conta na URL), todos precisam indicar a mesma conta. Se divergirem, a resposta é `422`.
+
+```json Resposta (HTTP 422)
+{
+  "mensagem": "A conta não existe ou o usuário autenticado não possui permissão para realizar ações na conta acc_abc123xyz",
+  "erro": true,
+  "mensagenserro": [],
+  "id": "00000000-0000-0000-0000-000000000000",
+  "codigoretorno": 422,
+  "data": []
+}
+```
+
+---
+
 ## Campos de autenticação
 
 | Campo    | Tipo   | Obrigatório | Descrição                     |

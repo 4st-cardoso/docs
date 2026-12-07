@@ -1,0 +1,26 @@
+---
+title: "Bloquear clientes"
+openapi: "POST /v1/blocked-clients"
+---
+
+Bloqueia uma lista de e-mails ou de CPFs na conta do header `account`.
+
+| Campo  | Tipo   | Req. | Descrição |
+|--------|--------|------|-----------|
+| `type` | string | Sim  | `email` ou `cpf` |
+| `data` | array  | Sim  | Os e-mails ou CPFs a bloquear |
+
+```json Bloquear dois e-mails
+{
+  "type": "email",
+  "data": ["comprador1@exemplo.com.br", "comprador2@exemplo.com.br"]
+}
+```
+
+- Os bloqueios criados aqui são do tipo manual.
+- Um valor já bloqueado na mesma conta é ignorado.
+- Um e-mail ou CPF inválido na lista recusa a lista inteira com `422`: nada é bloqueado.
+
+<Note>
+  Requer o token de login e o header `account`.
+</Note>

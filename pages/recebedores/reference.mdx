@@ -1,0 +1,247 @@
+---
+title: "Recebedores"
+description: "Cadastre recebedores, gerencie as contas bancárias deles e acompanhe a validação de identidade."
+icon: "users"
+---
+
+## Visão geral
+
+Um **recebedor** é a pessoa física ou jurídica que recebe parte do valor de um pagamento por meio do split. Cada recebedor pertence a uma conta e é identificado por um `code` no formato `re_...`.
+
+Esse `code` é o `receiver_code` que você envia no split:
+
+- dos pedidos da v2, em `payments[].split[]`. Veja [Pedidos (v2)](/pages/v2/pedidos/reference).
+- das assinaturas da v2, em `split[]`. Veja [Assinaturas (v2)](/pages/v2/assinaturas/reference).
+
+<Note>
+  Um recebedor criado pela API nunca é o recebedor principal da conta.
+</Note>
+
+---
+
+## Autenticação
+
+As rotas de recebedores são da API v1. Elas usam o token de login, não a chave de API:
+
+```http
+Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9...
+account: acc_abc123xyz
+```
+
+- Obtenha o token com `POST /v1/login`. Veja [Autenticação](/pages/autenticacao/reference).
+- Envie no header `account` o código da conta dona dos recebedores. O usuário do token precisa ter vínculo com essa conta; sem vínculo, ou sem conta informada, a resposta é `422`. Veja [Conta da requisição](/pages/autenticacao/reference#conta-da-requisição).
+
+---
+
+## Rotas
+
+| Método   | Rota                                                     | Descrição                                   |
+|----------|----------------------------------------------------------|---------------------------------------------|
+| `POST`   | `/v1/recipients`                                         | [Cadastrar recebedor](/pages/recebedores/create) |
+| `POST`   | `/v1/recipients/{receiverCode}/bank-data`                | [Cadastrar conta bancária](/pages/recebedores/bank-data-create) |
+| `GET`    | `/v1/recipients/{receiverCode}/bank-data`                | [Listar contas bancárias](/pages/recebedores/bank-data-list) |
+| `PATCH`  | `/v1/recipients/{receiverCode}/bank-data/{bankCode}`     | [Atualizar conta bancária](/pages/recebedores/bank-data-update) |
+| `DELETE` | `/v1/recipients/{receiverCode}/bank-data/{bankCode}`     | [Remover conta bancária](/pages/recebedores/bank-data-delete) |
+| `POST`   | `/v1/recipients/{receiverCode}/kyc-link`                 | [Obter link de validação](/pages/recebedores/kyc-link) |
+
+O `receiverCode` é o `code` do recebedor (`re_...`). O `bankCode` é o `code` da conta bancária (`rb_...`).
+
+<Tip>
+  As duas rotas `POST` de cadastro aceitam o header opcional `Idempotency-Key` (até 128 caracteres, válido por 24 horas). Use-o para reenviar com segurança sem criar registros duplicados.
+</Tip>
+
+---
+
+## Formato de resposta padrão
+
+As rotas de recebedores seguem o envelope padrão da v1:
+
+```json
+{
+  "mensagem": "Mensagem descritiva",
+  "erro": false,
+  "mensagenserro": [],
+  "id": "00000000-0000-0000-0000-000000000000",
+  "codigoretorno": 200,
+  "data": { ... }
+}
+```
+
+| Campo           | Tipo           | Descrição                                                                 |
+|-----------------|----------------|---------------------------------------------------------------------------|
+| `mensagem`      | string         | Mensagem descritiva da operação                                           |
+| `erro`          | boolean        | `false` em caso de sucesso, `true` em caso de erro                        |
+| `mensagenserro` | array ou objeto | Detalhes do erro. Em alguns erros, é um objeto com um motivo em cada chave |
+| `id`            | string         | GUID vazio nestas rotas                                                   |
+| `codigoretorno` | integer        | Código HTTP de retorno                                                    |
+| `data`          | mixed          | Dados da operação. Em erros, vem vazio (`[]`)                             |
+
+Erros de validação dos campos retornam `422` no formato `{ "message": "...", "errors": { "campo": ["..."] } }`.
+
+---
+
+## Ciclo de vida
+
+<Steps>
+  <Step title="Cadastro e verificação cadastral">
+    Você cadastra o recebedor com `POST /v1/recipients`. Na mesma requisição, a 4SeletPay confere os dados informados com a base de CPF/CNPJ.
+    Se os dados conferem, a resposta traz o `code` do recebedor. Se não conferem, a resposta é `400` e lista os campos divergentes.
+  </Step>
+  <Step title="Dados bancários">
+    Envie a conta bancária junto com o cadastro (`default_bank_account`) ou depois, em `POST /v1/recipients/{receiverCode}/bank-data`.
+    O processamento é **assíncrono**: a resposta traz `status: "processing"`, e o resultado chega por webhook.
+  </Step>
+  <Step title="Resultado do processamento">
+    `receiver.bank_data_ready` informa que o recebedor está pronto e ativo. `receiver.bank_data_failed` informa o motivo da falha e se você precisa agir.
+  </Step>
+  <Step title="Validação de identidade">
+    Quando a adquirente pede validação de identidade, a 4SeletPay gera um link e envia o webhook `receiver.kyc_link_generated`. Para obter o link ativo ou gerar um novo, use `POST /v1/recipients/{receiverCode}/kyc-link`.
+  </Step>
+</Steps>
+
+### Status do recebedor
+
+O status do recebedor aparece no código de erro quando ele não pode receber dados bancários (`RECEIVER_NOT_ELIGIBLE_<STATUS>`):
+
+| Status               | Descrição                                                         | Aceita dados bancários |
+|----------------------|-------------------------------------------------------------------|------------------------|
+| `validation_pending` | A verificação cadastral não foi concluída                         | Não                    |
+| `pending_activation` | Aprovado na verificação cadastral, aguardando os dados bancários  | Sim                    |
+| `active`             | Dados bancários processados (`receiver.bank_data_ready`)          | Sim                    |
+| `rejected`           | Reprovado na verificação cadastral                                | Não                    |
+| `inactive`           | Inativo                                                           | Não                    |
+| `suspended`          | Suspenso                                                          | Não                    |
+
+---
+
+## Contas bancárias
+
+Um recebedor pode ter várias contas bancárias. Apenas uma é a **principal** (`primary: true`).
+
+- A primeira conta cadastrada é sempre a principal.
+- Para cadastrar outra conta já como principal, envie `primary: true`. A principal anterior deixa de ser principal.
+- O processamento nas adquirentes começa quando a conta cadastrada é a principal. Uma conta cadastrada sem `primary` fica salva, sem processamento.
+- Os dados da conta (banco, agência, número, titular e PIX) não podem ser editados. Para mudá-los, cadastre uma nova conta.
+- Pela atualização, você altera apenas `primary` e `status` (ativa ou inativa).
+
+### Regras da conta principal
+
+- A conta principal não pode ser desmarcada diretamente. Promova outra conta ativa a principal.
+- A conta principal não pode ser desativada.
+- Uma conta inativa não pode ser principal. Ative-a antes.
+- A conta principal não pode ser trocada enquanto houver um saque do recebedor em andamento.
+- A conta principal não pode ser removida, nem a única conta do recebedor.
+
+---
+
+## Webhooks
+
+O resultado do processamento e da validação de identidade chega por webhook no formato `v1`. Assine os eventos no endpoint de webhook. Veja a lista completa em [Endpoints de Webhook](/pages/webhook-endpoints/reference#recebedores).
+
+| Evento                              | Quando é disparado                                                 |
+|-------------------------------------|--------------------------------------------------------------------|
+| `receiver.bank_data_ready`          | Os dados bancários foram processados em todas as adquirentes        |
+| `receiver.bank_data_failed`         | O processamento dos dados bancários falhou em ao menos uma adquirente |
+| `receiver.kyc_link_generated`       | Um link de validação de identidade foi gerado                      |
+| `receiver.kyc_validation_under_review` | A validação de identidade enviada entrou em análise             |
+| `receiver.kyc_validation_approved`  | A validação de identidade foi aprovada                             |
+| `receiver.kyc_validation_rejected`  | A validação de identidade foi rejeitada                            |
+
+### `receiver.bank_data_ready`
+
+| Campo                | Tipo   | Descrição                                       |
+|----------------------|--------|-------------------------------------------------|
+| `receiver_code`      | string | Código do recebedor                             |
+| `receiver_name`      | string | Nome do recebedor, ou `null`                    |
+| `document`           | string | CPF ou CNPJ do recebedor                        |
+| `status`             | string | Sempre `ready`                                  |
+| `message`            | string | Mensagem descritiva                             |
+| `bank.code`          | string | Código da conta principal (`rb_...`)            |
+| `bank.bank`          | string | Código do banco                                 |
+| `bank.branch_number` | string | Agência                                         |
+| `bank.account_last4` | string | Últimos quatro dígitos da conta                 |
+| `bank.account_type`  | string | `checking` ou `savings`                         |
+| `ready_at`           | string | Data em ISO 8601                                |
+
+### `receiver.bank_data_failed`
+
+| Campo                  | Tipo    | Descrição                                                    |
+|------------------------|---------|--------------------------------------------------------------|
+| `receiver_code`        | string  | Código do recebedor                                          |
+| `receiver_name`        | string  | Nome do recebedor, ou `null`                                 |
+| `document`             | string  | CPF ou CNPJ do recebedor                                     |
+| `status`               | string  | Sempre `unavailable`                                         |
+| `reason`               | string  | Motivo da falha (veja abaixo)                                |
+| `message`              | string  | Mensagem descritiva                                          |
+| `can_retry`            | boolean | `true` quando repetir o mesmo envio tende a funcionar        |
+| `requires_user_action` | boolean | `true` quando você precisa corrigir algo antes de reenviar   |
+| `action_hint`          | string  | Orientação sobre o que fazer, ou `null`                      |
+| `bank.code`            | string  | Código da conta envolvida na falha, ou `bank` nulo           |
+| `failed_at`            | string  | Data em ISO 8601                                             |
+
+| `reason`               | `can_retry` | `requires_user_action` | O que fazer                                               |
+|------------------------|-------------|------------------------|-----------------------------------------------------------|
+| `document_invalid`     | `false`     | `true`                 | Confira o documento do titular e reenvie os dados bancários |
+| `bank_account_invalid` | `false`     | `true`                 | Confira banco, agência e conta e reenvie os dados bancários |
+| `kyc_rejected`         | `false`     | `true`                 | Fale com o suporte antes de tentar de novo                 |
+| `stuck_pending`        | `false`     | `true`                 | Reenvie os dados bancários                                 |
+| `external_timeout`     | `true`      | `false`                | A 4SeletPay tenta de novo automaticamente                  |
+| `unknown`              | `true`      | `false`                | —                                                          |
+
+### `receiver.kyc_link_generated`
+
+| Campo           | Tipo   | Descrição                                   |
+|-----------------|--------|---------------------------------------------|
+| `receiver_code` | string | Código do recebedor                         |
+| `status`        | string | Sempre `pending`                            |
+| `url`           | string | Link de validação de identidade             |
+| `expires_at`    | string | Validade do link em ISO 8601, ou `null`     |
+| `generated_at`  | string | Data de geração em ISO 8601                 |
+
+---
+
+## Erros
+
+| Status | Rota                       | Quando acontece                                                                 |
+|--------|----------------------------|---------------------------------------------------------------------------------|
+| `400`  | Cadastrar recebedor        | Os dados não conferem na verificação cadastral. `mensagenserro` lista os campos |
+| `400`  | Rotas com `Idempotency-Key` | A chave tem mais de 128 caracteres                                             |
+| `400`  | Obter link de validação    | Nenhum link pôde ser gerado. `mensagenserro` traz o motivo                      |
+| `401`  | Todas                      | Token ausente, inválido ou expirado                                             |
+| `404`  | Todas, exceto o cadastro   | O recebedor ou a conta bancária não existe ou é de outra conta                  |
+| `409`  | Remover conta bancária     | A conta é a principal ou a única do recebedor                                   |
+| `409`  | Rotas com `Idempotency-Key` | Uma requisição com a mesma chave ainda está em andamento                       |
+| `422`  | Todas com corpo            | Campo inválido (formato `{ message, errors }`)                                  |
+| `422`  | Cadastrar conta bancária   | O status do recebedor não aceita dados bancários (`RECEIVER_NOT_ELIGIBLE_<STATUS>`) |
+| `422`  | Cadastrar e atualizar conta | Regra da conta principal violada (veja os motivos abaixo)                      |
+| `422`  | Rotas com `Idempotency-Key` | A mesma chave foi usada com outro corpo                                        |
+| `503`  | Cadastrar recebedor        | A verificação cadastral está indisponível. Tente de novo em instantes           |
+| `500`  | Todas                      | Erro inesperado                                                                 |
+
+### Códigos de erro
+
+| Código                                      | Status | Descrição                                                         |
+|---------------------------------------------|--------|-------------------------------------------------------------------|
+| `RECEIVER_NOT_ELIGIBLE_VALIDATION_PENDING`  | `422`  | O recebedor não concluiu a verificação cadastral                  |
+| `RECEIVER_NOT_ELIGIBLE_REJECTED`            | `422`  | O recebedor foi reprovado na verificação cadastral                |
+| `RECEIVER_NOT_ELIGIBLE_INACTIVE`            | `422`  | O recebedor está inativo                                          |
+| `RECEIVER_NOT_ELIGIBLE_SUSPENDED`           | `422`  | O recebedor está suspenso                                         |
+| `primary_bank_cannot_be_demoted`            | `422`  | Tentativa de desmarcar a conta principal                          |
+| `primary_bank_cannot_be_deactivated`        | `422`  | Tentativa de desativar a conta principal                          |
+| `inactive_bank_cannot_be_primary`           | `422`  | Tentativa de tornar principal uma conta inativa                   |
+| `primary_bank_locked_by_withdrawal`         | `422`  | Há um saque do recebedor em andamento                             |
+
+Os códigos `RECEIVER_NOT_ELIGIBLE_*` chegam como item de `mensagenserro`. Os motivos da conta principal chegam como chave de `mensagenserro`:
+
+```json Regra da conta principal (HTTP 422)
+{
+  "mensagem": "Bank cannot be updated.",
+  "erro": true,
+  "mensagenserro": {
+    "primary_bank_cannot_be_demoted": "The primary bank account cannot be unset directly. Promote another active bank to primary instead."
+  },
+  "id": "00000000-0000-0000-0000-000000000000",
+  "codigoretorno": 422,
+  "data": []
+}
+```

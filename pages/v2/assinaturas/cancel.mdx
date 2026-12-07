@@ -3,14 +3,54 @@ title: "Cancelar assinatura"
 openapi: "POST /v2/subscriptions/{id}/cancel"
 ---
 
-<Warning>
-  O cancelamento interrompe as próximas cobranças e **não pode ser desfeito**: não existe rota para reativar uma assinatura cancelada.
-</Warning>
+Cancele a assinatura agora ou agende o cancelamento para o fim do período já cobrado.
+
+| Campo                    | Tipo    | Req. | Descrição |
+|--------------------------|---------|------|-----------|
+| `at_period_end`          | boolean | Não  | `true` agenda o cancelamento para o fim do período atual. Padrão: `false` (cancela agora) |
+| `cancel_pending_charges` | boolean | Não  | `true` cancela as cobranças pendentes das faturas (por exemplo, um PIX ou boleto ainda não pago). Padrão: `true`. Com `false`, elas continuam pagáveis |
+
+## Cancelar agora
+
+```json
+{}
+```
+
+- Aceito em uma assinatura em andamento (`scheduled`, `incomplete` ou `active`), em atraso (`past_due`) ou suspensa (`suspended`). Uma assinatura já `canceled` ou `completed` retorna `422` (`subscription_not_cancelable`).
+- Com `cancel_pending_charges: true`, as cobranças pendentes são canceladas **antes** da assinatura. Se a adquirente recusar uma delas, nada é cancelado e a resposta é `502` (`subscription_charges_not_canceled`, `param`: `cancel_pending_charges`). Tente de novo ou envie `cancel_pending_charges: false`.
+- A resposta traz a assinatura com `status: "canceled"` e `cancellation_details` = `{ "reason": "requested", "source": "api" }`. Chega o webhook [`subscription.canceled`](/pages/v2/webhooks/events/subscription).
+
+## Cancelar no fim do período
+
+```json
+{ "at_period_end": true }
+```
+
+- Só é aceito em uma assinatura em andamento (`scheduled`, `incomplete` ou `active`). Em outro status, a resposta é `422` (`subscription_not_cancelable`, `param`: `at_period_end`).
+- A fatura do período atual é mantida. A assinatura é cancelada na data em que a próxima fatura seria cobrada, e **nenhuma** fatura nova é gerada até lá.
+- Até essa data, a assinatura continua no status atual e já traz `cancellation_details` = `{ "reason": "requested", "source": "api" }`. Chega o webhook [`subscription.updated`](/pages/v2/webhooks/events/subscription).
+- Na data, a assinatura é cancelada e chega `subscription.canceled`. O `cancel_pending_charges` enviado agora vale para esse momento. Se a adquirente recusar uma cobrança pendente, o cancelamento é tentado de novo na próxima execução.
+- Enviar `at_period_end: true` de novo atualiza o agendamento.
+- Para desfazer o agendamento antes da data, use [`DELETE /v2/subscriptions/{id}/cancel`](/pages/v2/assinaturas/revoke-cancel).
 
 <Note>
-  É possível cancelar uma assinatura em andamento (`scheduled`, `incomplete` ou `active`), em atraso (`past_due`) ou suspensa (`suspended`). Uma assinatura já `canceled` ou `completed` retorna `422` (`subscription_not_cancelable`).
+  **Assinatura com boleto:** ao cancelar no fim do período, um boleto já emitido para o próximo ciclo e ainda não pago é cancelado, e a assinatura termina na data desse ciclo. Se a adquirente não cancelar o boleto, nada muda e a resposta é `502` (`subscription_boleto_not_canceled`). Durante a emissão de uma renovação, a resposta é `409` (`subscription_billing_in_progress`).
 </Note>
 
-<Info>
-  Assinaturas criadas pela v2 disparam o webhook [`subscription.canceled`](/pages/v2/webhooks/events/subscription).
-</Info>
+<Warning>
+  Um cancelamento concluído não pode ser desfeito pela API: não existe rota para reativar uma assinatura cancelada.
+</Warning>
+
+## Erros específicos
+
+| Status | `code`                              | Quando acontece |
+|--------|-------------------------------------|-----------------|
+| `422`  | `subscription_not_cancelable`       | A assinatura não pode ser cancelada no status atual, ou não tem um período a encerrar (`at_period_end`) |
+| `502`  | `subscription_charges_not_canceled` | A adquirente recusou cancelar uma cobrança pendente. Nada foi cancelado |
+| `502`  | `subscription_boleto_not_canceled`  | A adquirente não cancelou o boleto já emitido para o próximo ciclo |
+| `409`  | `subscription_billing_in_progress`  | A assinatura com boleto está sendo cobrada neste momento |
+| `404`  | `resource_missing`                  | A assinatura não existe ou é de outra conta |
+
+<Tip>
+  Envie o header `Idempotency-Key` para reenviar com segurança. Veja [Idempotência e limites](/pages/v2/start/idempotencia-e-limites).
+</Tip>

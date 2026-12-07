@@ -15,6 +15,10 @@ openapi: "POST /v2/charges/{id}/refund"
   Só uma cobrança paga pode ser estornada, e apenas um estorno por vez. A disponibilidade do estorno depende da **adquirente que processou a cobrança**, não da configuração da conta: quando ela não suporta a operação, a resposta é `422` (`refund_not_supported`).
 </Note>
 
+<Warning>
+  Cobranças de **boleto** não podem ser estornadas pela API. A resposta é `422` (`boleto_refund_not_supported`), e `amount_refundable` de um boleto é sempre `0`.
+</Warning>
+
 <Info>
   Depois de um estorno parcial confirmado, a cobrança fica `partially_refunded`, e `amount_refunded` e `amount_refundable` mostram o valor estornado e o saldo restante. O pedido ou a fatura continua `paid` e só passa a `refunded` quando é estornado por completo.
 </Info>

@@ -1,0 +1,19 @@
+---
+title: "Listar clientes bloqueados"
+openapi: "GET /v1/blocked-clients"
+---
+
+Lista os bloqueios de uma ou mais contas em que você tem permissão.
+
+| Parâmetro  | Tipo    | Req. | Descrição |
+|------------|---------|------|-----------|
+| `accounts` | array   | Sim  | Códigos das contas (ex.: `accounts[]=conta-a&accounts[]=conta-b`) |
+| `search`   | string  | Não  | Busca por parte do e-mail ou pelo documento (só os números) |
+| `per_page` | integer | Não  | Itens por página. Padrão `15`, máximo `100` |
+| `page`     | integer | Não  | Página |
+
+<Note>
+  Uma conta que não existe ou em que você não tem permissão faz a resposta ser `403`, com os códigos dessas contas na mensagem.
+</Note>
+
+A resposta usa o envelope da v1. Em `data` vem o paginador, com os bloqueios em `data.data`. Cada bloqueio traz `id` (usado para remover), `email`, `document` (formatado), `type_document`, `type` (a descrição do tipo, como `Bloqueio Manual`), `forever`, `account_code` e as datas.

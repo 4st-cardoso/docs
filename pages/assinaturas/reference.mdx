@@ -29,6 +29,7 @@ As **Assinaturas** permitem criar cobranças recorrentes automáticas para seus 
 | `subscription.description`   | string  | Não  | Descrição da assinatura                                |
 | `subscription.installments`  | integer | CC   | Parcelas por cobrança (1–12, obrigatório para cartão)  |
 | `subscription.max_invoices`  | integer | Não  | Máximo de faturas a gerar (sem limite se omitido)      |
+| `subscription.installment_plan` | boolean | Não | Venda parcelada em `max_invoices` cobranças (veja abaixo) |
 | `subscription.minimum_price` | integer | Não  | Preço mínimo em centavos                               |
 | `subscription.start_date`    | datetime| Não  | Início da cobrança (`Y-m-d H:i:s`, após amanhã)        |
 | `subscription.billing_type`  | string  | Não  | `prepaid`                                              |
@@ -92,6 +93,32 @@ A referência volta com nomes diferentes, conforme o lugar:
   }
 }
 ```
+
+---
+
+## Venda parcelada (`installment_plan`)
+
+Envie `subscription.installment_plan: true` para vender um produto em N cobranças periódicas, sem usar o parcelamento do cartão.
+
+- Exige `subscription.max_invoices`. Sem ele, a resposta é `422` com a mensagem `installment_plan_requires_max_invoices` em `subscription.max_invoices`.
+- No cartão, `subscription.installments` precisa ser `1`. Com mais parcelas, a resposta é `422` com a mensagem `installment_plan_requires_single_installment` em `subscription.installments`.
+- A assinatura termina na última fatura.
+- O valor volta em `installment_plan` nas respostas e webhooks da assinatura e em `subscription_installment_plan` nas faturas.
+
+`installment_plan` não muda o que acontece quando as tentativas de cobrança se esgotam.
+
+---
+
+## Tentativas esgotadas
+
+Quando as tentativas de cobrança de uma fatura se esgotam:
+
+| Assinatura | Resultado |
+|---|---|
+| Com `max_invoices` | Assinatura suspensa |
+| Sem `max_invoices` | Assinatura cancelada |
+
+O estorno total ou o chargeback de uma fatura já paga não muda o status da assinatura.
 
 ---
 

@@ -12,11 +12,19 @@ Uma **assinatura** cobra o cliente automaticamente a cada ciclo. Cada ciclo gera
 |--------|---------------------------------------------|---------------------------------------------|
 | `POST` | `/v2/subscriptions`                         | [Cria a assinatura](/pages/v2/assinaturas/create) |
 | `GET`  | `/v2/subscriptions/{id}`                    | [Consulta a assinatura](/pages/v2/assinaturas/get) |
-| `POST` | `/v2/subscriptions/{id}/cancel`             | [Cancela a assinatura](/pages/v2/assinaturas/cancel) |
+| `POST` | `/v2/subscriptions/{id}/cancel`             | [Cancela a assinatura, agora ou no fim do período](/pages/v2/assinaturas/cancel) |
+| `DELETE` | `/v2/subscriptions/{id}/cancel`           | [Desfaz o cancelamento agendado](/pages/v2/assinaturas/revoke-cancel) |
 | `PUT` | `/v2/subscriptions/{id}/payment-method`     | [Altera o meio de pagamento](/pages/v2/assinaturas/payment-method) |
+| `POST` | `/v2/subscriptions/{id}/items`               | [Adiciona um item](/pages/v2/assinaturas/add-item) |
 | `PATCH` | `/v2/subscriptions/{id}/items/{code}`       | [Atualiza um item](/pages/v2/assinaturas/update-item) |
+| `DELETE` | `/v2/subscriptions/{id}/items/{code}`     | [Cancela um item](/pages/v2/assinaturas/cancel-item) |
 | `PUT` | `/v2/subscriptions/{id}/next-billing-date`  | [Altera a data da próxima cobrança](/pages/v2/assinaturas/next-billing-date) |
 | `GET`  | `/v2/subscriptions/{id}/invoices`           | [Lista as faturas](/pages/v2/assinaturas/invoices) |
+| `GET`  | `/v2/subscriptions/{id}/upcoming-invoice`   | [Mostra a prévia da próxima fatura](/pages/v2/assinaturas/upcoming-invoice) |
+| `POST` | `/v2/subscriptions/{id}/discounts`          | [Adiciona um desconto](/pages/v2/assinaturas/add-discount) |
+| `DELETE` | `/v2/subscriptions/{id}/discounts/{code}` | [Remove um desconto](/pages/v2/assinaturas/remove-discount) |
+| `POST` | `/v2/subscriptions/{id}/increments`         | [Adiciona um acréscimo](/pages/v2/assinaturas/add-increment) |
+| `DELETE` | `/v2/subscriptions/{id}/increments/{code}` | [Remove um acréscimo](/pages/v2/assinaturas/remove-increment) |
 
 Todos os valores são em **centavos** (R$ 100,00 = `10000`). O `id` da assinatura tem o formato `sub_...`.
 
@@ -30,12 +38,18 @@ O ciclo é definido por `interval` × `interval_count`:
 |------------|-------------------------|---------------------------------------------------|
 | `day`      | 1 dia                   | `interval_count: 30` → cobra a cada 30 dias       |
 | `week`     | 7 dias                  | `interval_count: 2` → cobra a cada 14 dias        |
+| `month`    | 1 mês de calendário     | `interval_count: 1` → cobra todo mês no mesmo dia |
+| `year`     | 1 ano de calendário     | `interval_count: 1` → cobra todo ano na mesma data |
 
-O intervalo total pode ter no máximo **365 dias**. Acima disso, a resposta é `422` com `param: "interval_count"`.
+O intervalo total pode ter no máximo **365 dias**, contando `month` como 30 dias e `year` como 365: no máximo 12 meses ou 1 ano. Acima disso, a resposta é `422` com `param: "interval_count"`.
 
-<Warning>
-  **Não existe mês de calendário.** Uma assinatura "mensal" é `interval: "day"` com `interval_count: 30`, e a data de cobrança desliza em relação ao calendário (30 dias nem sempre caem no mesmo dia do mês).
-</Warning>
+<Info>
+  Em `month` e `year`, as datas são contadas sempre a partir da primeira cobrança e mantêm o mesmo dia do mês. Quando o mês não tem esse dia, a cobrança cai no último dia do mês, e o dia original volta nos meses seguintes. Exemplo: uma assinatura mensal iniciada em 31/01 cobra em 28/02 (ou 29/02), 31/03, 30/04 e 31/05.
+</Info>
+
+<Note>
+  Em `day`, a data desliza em relação ao calendário: 30 dias nem sempre caem no mesmo dia do mês. Para cobrar sempre no mesmo dia, use `month`.
+</Note>
 
 ---
 
@@ -43,7 +57,7 @@ O intervalo total pode ter no máximo **365 dias**. Acima disso, a resposta é `
 
 | Campo                  | Tipo    | Req. | Descrição                                                                 |
 |------------------------|---------|------|---------------------------------------------------------------------------|
-| `interval`             | string  | Sim  | `day` ou `week`                                                           |
+| `interval`             | string  | Sim  | `day`, `week`, `month` ou `year`                                          |
 | `interval_count`       | integer | Sim  | Quantidade de unidades por ciclo (mín. `1`)                               |
 | `code`                 | string  | Não  | Código definido por você (máx. 255)                                       |
 | `external_reference`   | string  | Não  | Identificador da assinatura no seu sistema (máx. 191). Único por conta. Veja abaixo |
@@ -53,6 +67,8 @@ O intervalo total pode ter no máximo **365 dias**. Acima disso, a resposta é `
 | `billing_type`         | string  | Não  | Apenas `prepaid`                                                          |
 | `start_at`             | date    | Não  | Início da cobrança, a partir de amanhã. Sem ele, a primeira fatura é cobrada na criação |
 | `max_invoices`         | integer | Não  | Número máximo de faturas (mín. `1`). Sem ele, a assinatura não tem fim    |
+| `installment_plan`     | boolean | Não  | Marca a assinatura como uma venda parcelada em `max_invoices` cobranças (padrão `false`). Veja [Venda parcelada](#venda-parcelada) |
+| `payment_failure_behavior` | string | Não | O que acontece quando as tentativas de cobrança de uma fatura se esgotam: `cancel` (padrão), `suspend` ou `keep_billing`. Não pode ser alterado depois. Veja [Falha de pagamento](#falha-de-pagamento) |
 | `minimum_price`        | integer | Não  | Aceito e devolvido, mas **não é aplicado** na cobrança                    |
 | `statement_descriptor` | string  | Não  | Texto na fatura do cartão (máx. 50)                                       |
 | `metadata`             | object  | Não  | Dados livres para a sua integração                                        |
@@ -74,27 +90,38 @@ O intervalo total pode ter no máximo **365 dias**. Acima disso, a resposta é `
 | `customer.phone.ddi`            | integer | Sim  | Código do país                                     |
 | `customer.phone.ddd`            | integer | Sim  | Código de área                                     |
 | `customer.phone.number`         | string  | Sim  | Número (máx. 20)                                   |
-| `customer.document.type`        | string  | Sim  | `cpf`, `cnpj` ou `passport`                        |
-| `customer.document.number`      | string  | Sim  | Número do documento (máx. 50)                      |
+| `customer.document.type`        | string  | Sim  | `cpf`, `cnpj` ou `passport`. No boleto, só `cpf` ou `cnpj` |
+| `customer.document.number`      | string  | Sim  | Número do documento (máx. 50). No boleto, precisa ser um CPF ou CNPJ válido e do tipo informado |
 | `customer.ip`                   | string  | Não  | IP do comprador                                    |
 | `customer.gender`               | string  | Não  | `male`, `female` ou `other`                        |
 | `customer.birthdate`            | date    | Não  | Data de nascimento (`YYYY-MM-DD`)                  |
-| `customer.address`              | object  | Não  | Endereço. Se enviado, `zip_code`, `street`, `number` (inteiro), `neighborhood`, `city` e `state` (2 letras) são obrigatórios; `complement` e `country` são opcionais |
+| `customer.address`              | object  | Boleto | Endereço. Obrigatório no boleto. Se enviado, `zip_code`, `street`, `number` (inteiro), `neighborhood`, `city` e `state` (2 letras) são obrigatórios; `complement` e `country` são opcionais |
 
 ### Itens (`items`)
 
 | Campo                 | Tipo    | Req. | Descrição                                               |
 |-----------------------|---------|------|---------------------------------------------------------|
-| `items[].code`        | string  | Sim  | Código do item. É usado para [atualizar o item](/pages/v2/assinaturas/update-item) |
+| `items[].code`        | string  | Sim  | Código do item, único na assinatura. É usado para [atualizar](/pages/v2/assinaturas/update-item) e [cancelar](/pages/v2/assinaturas/cancel-item) o item |
 | `items[].description` | string  | Sim  | Descrição (máx. 255)                                    |
 | `items[].quantity`    | integer | Sim  | Quantidade (mín. `1`)                                   |
 | `items[].amount`      | integer | Sim  | Valor unitário em centavos (mín. `1`)                   |
+| `items[].interval`    | string  | Não  | Ciclo próprio do item: `day`, `week`, `month` ou `year`. Sem ele, o item segue o ciclo da assinatura. Veja [Itens com ciclo próprio](#itens-com-ciclo-próprio) |
+| `items[].interval_count` | integer | Com `interval` | Unidades do ciclo do item (mín. `1`) |
+| `items[].cycles`      | integer | Não  | Quantas vezes o item é cobrado (mín. `1`). Depois disso, ele termina. Sem ele, o item é cobrado enquanto a assinatura durar |
+
+### Itens com ciclo próprio
+
+Um item pode ser cobrado com menos frequência que a assinatura, por exemplo, uma taxa anual dentro de uma assinatura mensal.
+
+- O ciclo do item precisa ser igual ao da assinatura ou um múltiplo dele, na mesma família: `day`/`week` com `day`/`week`, `month`/`year` com `month`/`year`. Exemplos: um item de 3 meses cabe numa assinatura mensal; um item semanal não cabe numa assinatura mensal. Fora disso, a resposta é `422` `interval_not_aligned` (`param`: `interval`).
+- O item entra nas faturas em que o ciclo dele vence. Nas outras, ele não aparece.
+- Com `cycles`, o item termina depois de ser cobrado esse número de vezes. Quando todos os itens terminam, a assinatura também termina.
 
 ### Pagamento (`payment`)
 
 | Campo                       | Tipo    | Req.     | Descrição                                                    |
 |-----------------------------|---------|----------|--------------------------------------------------------------|
-| `payment.type`              | string  | Sim      | `card` ou `pix`                                              |
+| `payment.type`              | string  | Sim      | `card`, `pix` ou `boleto`                                    |
 | `payment.card.token`        | string  | Não      | `id` de um [cartão salvo](/pages/v2/cartoes/reference). Dispensa os dados do cartão |
 | `payment.card.number`       | string  | Cartão¹  | Número do cartão                                             |
 | `payment.card.holder_name`  | string  | Cartão¹  | Nome impresso no cartão                                      |
@@ -103,6 +130,7 @@ O intervalo total pode ter no máximo **365 dias**. Acima disso, a resposta é `
 | `payment.card.cvc`          | string  | Cartão¹  | Código de segurança                                          |
 | `payment.card.installments` | integer | Não      | Parcelas por fatura, de `1` a `12`                           |
 | `payment.pix_expiration`    | integer | Não      | Expiração do PIX em segundos (mín. `1`)                      |
+| `payment.boleto`            | object  | Não      | `due_days`, `instructions`, `payable_after_due_days`, `interest` e `fine`, com as mesmas regras do [boleto no pedido](/pages/v2/pedidos/reference#campos-do-boleto), e `issue_days_before_due`, só da assinatura. Valem para todas as faturas. Veja [Assinatura com boleto](#assinatura-com-boleto) |
 
 ¹ Obrigatório quando `payment.type` é `card` e `payment.card.token` não é enviado.
 
@@ -120,7 +148,13 @@ Use `discounts` e `increments` para alterar o valor de faturas específicas:
 |------------------|---------|------|--------------------------------------------------------------------------|
 | `type`           | string  | Sim  | `fixed` (valor em centavos) ou `percentage`                              |
 | `value`          | number  | Sim  | Maior que zero. Em `fixed`, deve ser um inteiro em centavos. Em desconto `percentage`, no máximo `100` |
-| `invoice_number` | integer | Não  | Número da fatura afetada (a primeira é `1`). Sem ele, vale para **todas** as faturas |
+| `invoice_number` | integer | Não  | Número da fatura afetada (a primeira é `1`). Não combina com `cycles` |
+| `cycles`         | integer | Não  | Em quantas faturas, a partir da próxima, o ajuste vale (mín. `1`). Não combina com `invoice_number` |
+| `item_code`      | string  | Não  | Aplica o ajuste só sobre o valor desse item. Sem ele, vale sobre o total da fatura |
+
+Sem `invoice_number` nem `cycles`, o ajuste vale para **todas** as faturas. Enviar os dois retorna `422` `validation_error`. Um `item_code` que não é de um dos `items` retorna `422` `validation_error`.
+
+Depois da criação, adicione ou remova ajustes com [`POST /v2/subscriptions/{id}/discounts`](/pages/v2/assinaturas/add-discount), [`DELETE /v2/subscriptions/{id}/discounts/{code}`](/pages/v2/assinaturas/remove-discount) e as rotas equivalentes de `increments`.
 
 ```json Desconto de R$ 10,00 na primeira fatura e acréscimo de 10% na segunda
 {
@@ -145,7 +179,7 @@ Divida o valor de cada fatura entre recebedores da sua conta com a lista `split`
 
 | Campo                                   | Tipo    | Req. | Descrição                                                   |
 |-----------------------------------------|---------|------|-------------------------------------------------------------|
-| `split[].receiver_code`                 | string  | Sim  | Código do recebedor (máx. 32)                               |
+| `split[].receiver_code`                 | string  | Sim  | Código do [recebedor](/pages/recebedores/reference) (máx. 32) |
 | `split[].amount`                        | integer | Sim  | Valor em centavos (mín. `1`)                                |
 | `split[].options.charge_processing_fee` | boolean | Não  | Este recebedor paga a taxa de processamento                 |
 | `split[].options.charge_remainder_fee`  | boolean | Não  | Este recebedor absorve a diferença de arredondamento        |
@@ -190,6 +224,167 @@ O `reason` é obrigatório quando `skip` é `true` e aceita `upsell`, `one_click
 
 ---
 
+## Assinatura com boleto
+
+Envie `payment.type: "boleto"` para cobrar cada fatura por boleto. O objeto `payment.boleto` define as condições de **todas** as faturas: vencimento, instruções, prazo de pagamento depois do vencimento, juros e multa. Os campos e limites são os mesmos do [boleto no pedido](/pages/v2/pedidos/reference#campos-do-boleto).
+
+```json Assinatura mensal por boleto
+{
+  "interval": "day",
+  "interval_count": 30,
+  "currency": "BRL",
+  "customer": {
+    "name": "Maria Santos",
+    "email": "maria@exemplo.com.br",
+    "phone": { "ddi": 55, "ddd": 11, "number": "999999999" },
+    "document": { "type": "cpf", "number": "12345678909" },
+    "address": { "zip_code": "01310100", "street": "Avenida Exemplo", "number": 1000, "neighborhood": "Centro", "city": "São Paulo", "state": "SP" }
+  },
+  "items": [{ "code": "plano-mensal", "description": "Plano mensal", "quantity": 1, "amount": 9900 }],
+  "payment": {
+    "type": "boleto",
+    "boleto": { "due_days": 3, "payable_after_due_days": 5, "fine": { "percentage": 2, "starts_after_days": 1 } }
+  }
+}
+```
+
+### Requisitos
+
+- Só em real: `currency` precisa ser `BRL`. Outra moeda retorna `422` `validation_error`.
+- `customer.document` com CPF ou CNPJ válido e `customer.address` completo. Sem eles, a resposta é `422` `validation_error`.
+- A conta precisa ter uma adquirente habilitada que emita boleto. Sem ela, a resposta é `422` `boleto_acquirer_unavailable`.
+- Juros ou multa que começam depois do prazo de pagamento retornam `422` `boleto_late_fee_outside_window`.
+
+### Primeira fatura
+
+Sem `start_at`, a primeira fatura é emitida na criação e vence em `due_days` dias. Ela vem em `latest_invoice` com `status: "requires_action"` e o boleto em `latest_invoice.next_action` (`type: "boleto_display_details"`). A assinatura fica `incomplete` até o boleto ser pago.
+
+### Renovações
+
+- O boleto de cada renovação vence **na data do ciclo**.
+- Sem `payment.boleto.issue_days_before_due`, ele é emitido **2 dias úteis antes** da data do ciclo. Só fins de semana são pulados; feriados não são considerados. Exemplo: o boleto de um ciclo de segunda-feira é emitido na quinta-feira anterior.
+- Com `payment.boleto.issue_days_before_due`, ele é emitido esse número de **dias corridos** antes da data do ciclo. Veja [Antecedência da emissão](#antecedência-da-emissão).
+- A emissão gera o webhook [`invoice.created`](/pages/v2/webhooks/events/invoice), com o boleto em `data.next_action` e em `data.payments`. Envie o boleto ao seu cliente.
+- Se a emissão for recusada **antes** da data do ciclo, o boleto é emitido de novo para o mesmo ciclo. Essa falha não conta como tentativa.
+
+### Antecedência da emissão
+
+`payment.boleto.issue_days_before_due` define quantos dias corridos antes da data do ciclo o boleto da renovação é emitido. Ele é aceito em [`POST /v2/subscriptions`](/pages/v2/assinaturas/create) e em [`PUT /v2/subscriptions/{id}/payment-method`](/pages/v2/assinaturas/payment-method).
+
+- Inteiro de `1` a `30`.
+- `issue_days_before_due` + `payable_after_due_days` (padrão `5`) precisa ser **menor** que o menor ciclo da assinatura. Assim, o boleto de um ciclo nunca é emitido enquanto o do ciclo anterior ainda pode ser pago. O menor ciclo é `interval_count` × 1 dia (`day`), 7 dias (`week`), 28 dias (`month`, o mês mais curto) ou 365 dias (`year`).
+- Fora dessas regras, a resposta é `422` `boleto_issue_days_invalid` (`param`: `payment.boleto.issue_days_before_due`).
+- O vencimento não muda: continua sendo a data do ciclo.
+- Na resposta, o valor aparece em `payment_method.boleto.issue_days_before_due`. `null` significa o padrão de 2 dias úteis.
+
+| Ciclo                                   | Menor ciclo (dias) | Máximo de `issue_days_before_due` com `payable_after_due_days: 5` |
+|-----------------------------------------|--------------------|-------------------------------------------------------------------|
+| `interval: "week"`, `interval_count: 1` | 7                  | `1`                                                               |
+| `interval: "week"`, `interval_count: 2` | 14                 | `8`                                                               |
+| `interval: "month"`, `interval_count: 1`| 28                 | `22`                                                              |
+| `interval: "day"`, `interval_count: 30` | 30                 | `24`                                                              |
+| `interval: "year"`, `interval_count: 1` | 365                | `30`                                                              |
+
+Com um ciclo de 6 dias ou menos e o `payable_after_due_days` padrão, nenhum valor cabe.
+
+<Note>
+  Em `PUT /v2/subscriptions/{id}/payment-method`, sem o campo, a assinatura mantém o valor atual, e `null` volta ao padrão de 2 dias úteis. O campo só vale para renovações: em [`POST /v2/invoices/{id}/pay`](/pages/v2/faturas/pay) ele é aceito, mas ignorado, e em `POST /v2/orders` ele não existe.
+</Note>
+
+### Atraso e tentativas
+
+- Um boleto que expira sem pagamento falha a fatura: chegam `charge.expired`, `invoice.failed` e `subscription.delayed`.
+- Enquanto há tentativas, um novo boleto é emitido para a mesma fatura, com as mesmas condições, vencendo em hoje + `due_days`.
+- Ao esgotar as tentativas, vale o [`payment_failure_behavior`](#falha-de-pagamento) da assinatura. Quando ela é cancelada, os boletos pendentes dela também são cancelados.
+- Para o cliente pagar antes, emita um novo boleto com [`POST /v2/invoices/{id}/pay`](/pages/v2/faturas/pay). O boleto pendente da fatura é cancelado antes.
+
+### Alterações com boleto já emitido
+
+Um boleto emitido antes do ciclo e ainda não pago é **cancelado** quando você:
+
+- cancela a assinatura no fim do período (`at_period_end: true` em [`POST /v2/subscriptions/{id}/cancel`](/pages/v2/assinaturas/cancel)). A assinatura termina na data do ciclo que esse boleto cobraria;
+- troca o meio de pagamento ([`PUT /v2/subscriptions/{id}/payment-method`](/pages/v2/assinaturas/payment-method));
+- altera a data da próxima cobrança ([`PUT /v2/subscriptions/{id}/next-billing-date`](/pages/v2/assinaturas/next-billing-date)).
+
+Se a adquirente não cancelar o boleto, a assinatura **não** é alterada e a resposta é `502` `subscription_boleto_not_canceled`. Tente de novo em instantes.
+
+<Warning>
+  Enquanto a 4SeletPay emite o boleto de uma renovação, essas alterações respondem `409` `subscription_billing_in_progress`. Aguarde alguns instantes e repita a requisição.
+</Warning>
+
+---
+
+## Falha de pagamento
+
+Uma fatura recusada é cobrada de novo automaticamente, até esgotar as tentativas. O campo `payment_failure_behavior`, enviado na criação, define o que acontece quando as tentativas se esgotam. Ele vale para cartão, PIX e boleto e não pode ser alterado depois: nenhuma rota de alteração aceita o campo. Enviado em [`PUT /v2/subscriptions/{id}/payment-method`](/pages/v2/assinaturas/payment-method), por exemplo, ele é ignorado, sem erro.
+
+| `payment_failure_behavior` | Status da assinatura | O que acontece |
+|---|---|---|
+| `cancel` (padrão) | `canceled` | A assinatura é cancelada, com `cancellation_details` = `{ "reason": "payment_failed", "source": "system" }`. Webhook `subscription.canceled` |
+| `suspend` | `suspended` | A cobrança para. A fatura em aberto continua pagável por [`POST /v2/invoices/{id}/pay`](/pages/v2/faturas/pay). Quando ela é paga, a assinatura volta a `active` e o cronograma continua de onde parou. Webhook `subscription.suspended` |
+| `keep_billing` | `suspended` | As próximas faturas continuam saindo nas datas previstas. Exige `max_invoices`. Veja abaixo |
+
+O campo sempre vem resolvido na resposta e nos webhooks da assinatura, inclusive quando você não o envia.
+
+### `keep_billing`
+
+Para quem precisa receber todas as faturas de um contrato fechado, mesmo com atraso:
+
+- Exige `max_invoices`. Sem ele, a resposta é `422` `payment_failure_behavior_requires_max_invoices` (`param`: `payment_failure_behavior`). Um valor fora de `cancel`, `suspend` e `keep_billing` retorna `422` `validation_error`.
+- Ao esgotar as tentativas, a assinatura fica `suspended`, mas o cronograma passa adiante: as faturas seguintes continuam sendo emitidas e cobradas nas datas previstas.
+- A fatura atrasada mantém as tentativas que ainda restam, uma por dia. No boleto, cada nova tentativa vence em `due_days` dias a partir dela.
+- Toda fatura vencida continua pagável por [`POST /v2/invoices/{id}/pay`](/pages/v2/faturas/pay).
+- `subscription.regularized` só é enviado quando não resta nenhuma fatura vencida.
+- `subscription.completed` só é enviado quando **todas** as faturas de `max_invoices` foram pagas.
+- Quando a última fatura prevista passa adiante sem pagamento, os itens terminam e nenhuma fatura nova é emitida. A assinatura fica `suspended` até todas as vencidas serem pagas. Com o pagamento da última, chegam `subscription.regularized` e `subscription.completed`.
+- Se uma fatura nova falhar com a assinatura já suspensa, chega só `invoice.failed`.
+- Descontos e acréscimos com `cycles` são consumidos pela fatura que passou adiante, mesmo sem pagamento.
+
+<Note>
+  **Exceção:** se a primeira fatura foi cobrada na criação e nenhuma fatura foi paga, `keep_billing` age como `suspend`: a cobrança para até a fatura ser paga.
+</Note>
+
+### Assinaturas anteriores ao campo e API v1
+
+Assinaturas criadas antes de `payment_failure_behavior` existir, e todas as assinaturas da API v1, seguem a regra antiga:
+
+| Assinatura | Ao esgotar as tentativas |
+|---|---|
+| Com `max_invoices` e fatura cobrada em cartão ou PIX | `suspended` (como `suspend`) |
+| Sem `max_invoices`, ou com a última tentativa em boleto | `canceled` (como `cancel`) |
+
+<Info>
+  O estorno total ou o chargeback de uma fatura já paga **não** muda o status da assinatura. Ela não é suspensa nem cancelada por isso.
+</Info>
+
+---
+
+## Venda parcelada
+
+Use `installment_plan: true` para vender um produto em N cobranças periódicas, uma por fatura, sem usar o parcelamento do cartão.
+
+```json Venda em 6 vezes por cartão
+{
+  "interval": "day",
+  "interval_count": 30,
+  "max_invoices": 6,
+  "installment_plan": true,
+  "items": [{ "code": "curso-completo", "description": "Curso completo", "quantity": 1, "amount": 16600 }],
+  "payment": { "type": "card", "card": { "token": "9b2f5c8e-3a1d-4f7b-8c6e-2d9a1b4c5e6f", "installments": 1 } }
+}
+```
+
+- Exige `max_invoices`: é o número de cobranças. Sem ele, a resposta é `422` `installment_plan_requires_max_invoices` (`param`: `max_invoices`).
+- No cartão, cada fatura é cobrada em uma única parcela. `payment.card.installments` maior que `1` retorna `422` `installment_plan_requires_single_installment` (`param`: `payment.card.installments`).
+- A assinatura termina na última fatura, com `status: "completed"` e o webhook `subscription.completed`.
+- O valor volta em `installment_plan` na assinatura e em `subscription_installment_plan` nas faturas e nos eventos `invoice.*`.
+
+<Note>
+  `installment_plan` não decide o que acontece com a inadimplência. Isso é definido por [`payment_failure_behavior`](#falha-de-pagamento).
+</Note>
+
+---
+
 ## Status da assinatura
 
 | Status               | Significado                                                                        |
@@ -199,9 +394,9 @@ O `reason` é obrigatório quando `skip` é `true` e aceita `upsell`, `one_click
 | `incomplete_expired` | A primeira fatura foi recusada. A assinatura não segue adiante                     |
 | `active`             | Em dia, com pelo menos uma fatura paga                                             |
 | `past_due`           | Uma fatura foi recusada e ainda há novas tentativas de cobrança                    |
-| `suspended`          | As tentativas de cobrança de uma fatura se esgotaram em uma assinatura com `max_invoices`. As cobranças param, mas a fatura em aberto ainda pode ser [paga](/pages/v2/faturas/pay) |
-| `canceled`           | Cancelada por você ou após esgotar as tentativas de cobrança em uma assinatura sem `max_invoices` |
-| `completed`          | A última fatura prevista em `max_invoices` foi paga                                |
+| `suspended`          | As tentativas de cobrança de uma fatura se esgotaram e o [`payment_failure_behavior`](#falha-de-pagamento) é `suspend` ou `keep_billing`. Em `suspend`, as cobranças param; em `keep_billing`, as próximas faturas continuam saindo. A fatura em aberto ainda pode ser [paga](/pages/v2/faturas/pay) |
+| `canceled`           | Cancelada por você, ou após esgotar as tentativas de cobrança com `payment_failure_behavior: "cancel"`. O motivo vem em `cancellation_details` |
+| `completed`          | Todas as faturas previstas em `max_invoices` foram pagas                           |
 
 ---
 
@@ -219,8 +414,12 @@ POST /v2/subscriptions
 
 active ──(fatura recusada)──► past_due ──(paga)──► active
                                   │
-                                  └─(tentativas esgotadas)─► suspended (com max_invoices)
-                                                             canceled  (sem max_invoices)
+                                  └─(tentativas esgotadas)─► canceled  (payment_failure_behavior: cancel)
+                                                             suspended (suspend: cobrança para)
+                                                             suspended (keep_billing: próximas faturas continuam)
+
+suspended ──(fatura em aberto paga)──► active   (suspend)
+suspended ──(nenhuma fatura vencida)──► active  (keep_billing)
 
 active ──(última fatura de max_invoices paga)──► completed
 ```
@@ -370,17 +569,20 @@ active ──(última fatura de max_invoices paga)──► completed
 | `external_reference`   | string \| null | A referência externa que você enviou, ou `null`                          |
 | `status`               | string  | Veja [Status da assinatura](#status-da-assinatura)                               |
 | `currency`             | string  | Moeda em que o preço foi acordado, em minúsculas (`brl`, `usd`). **Não** é convertida para real |
-| `interval`             | string  | `day` ou `week`                                                                  |
+| `interval`             | string  | `day`, `week`, `month` ou `year`                                                 |
 | `interval_count`       | integer | Unidades por ciclo                                                               |
 | `billing_type`         | string  | `prepaid`                                                                        |
 | `amount`               | integer | Soma dos itens em centavos, **sem** descontos e acréscimos                       |
-| `items`                | array   | Itens da assinatura                                                              |
-| `discounts`            | array   | Descontos configurados (`fixed` em centavos)                                     |
-| `increments`           | array   | Acréscimos configurados (`fixed` em centavos)                                    |
+| `items`                | array   | Itens da assinatura: `code`, `description`, `quantity`, `amount`, `interval`, `interval_count`, `cycles`, `next_billing_at`, `status` (`active`, `ended` ou `canceled`) e `canceled_at` |
+| `discounts`            | array   | Descontos configurados (`fixed` em centavos), com `id` (`adj_...`, usado para remover), `type`, `value`, `invoice_number`, `item_code`, `cycles` e `cycles_applied` |
+| `increments`           | array   | Acréscimos configurados, com os mesmos campos de `discounts`                     |
 | `max_invoices`         | integer | Limite de faturas ou `null`                                                      |
+| `installment_plan`     | boolean | `true` quando a assinatura é uma [venda parcelada](#venda-parcelada)              |
+| `payment_failure_behavior` | string | `cancel`, `suspend` ou `keep_billing`. Sempre resolvido, mesmo quando não foi enviado. Veja [Falha de pagamento](#falha-de-pagamento) |
+| `cancellation_details` | object \| null | Motivo e origem do cancelamento, concluído ou agendado. `null` quando não há cancelamento. Veja [Motivo do cancelamento](#motivo-do-cancelamento) |
 | `invoices_paid`        | integer | Quantidade de faturas pagas                                                      |
 | `minimum_price`        | integer | O valor enviado ou `null`. Não é aplicado na cobrança                            |
-| `payment_method`       | object  | `{ "type": "pix" }` ou `{ "type": "card", "installments", "card": { "token", "brand", "last_four", "holder_name" } }` |
+| `payment_method`       | object  | `{ "type": "pix" }`, `{ "type": "card", "installments", "card": { "token", "brand", "last_four", "holder_name" } }` ou `{ "type": "boleto", "boleto": { "due_days", "instructions", "payable_after_due_days", "interest", "fine", "issue_days_before_due" } }`. `issue_days_before_due` vem `null` quando a assinatura usa o padrão de 2 dias úteis |
 | `statement_descriptor` | string  | Texto na fatura do cartão ou `null`                                              |
 | `start_at`             | string  | Data de início da assinatura (ISO 8601)                                          |
 | `next_billing_at`      | string  | Data da próxima cobrança (ISO 8601)                                              |
@@ -389,13 +591,35 @@ active ──(última fatura de max_invoices paga)──► completed
 | `latest_invoice`       | object  | A [fatura](/pages/v2/faturas/reference) mais recente ou `null`                   |
 | `metadata`             | object  | Os metadados enviados                                                            |
 
+### Motivo do cancelamento
+
+O objeto `cancellation_details` aparece em [`GET /v2/subscriptions/{id}`](/pages/v2/assinaturas/get) e em todos os eventos `subscription.*`. Ele é preenchido quando a assinatura é cancelada e também quando há um cancelamento agendado para o fim do período. Fora disso, vem `null`.
+
+```json
+"cancellation_details": { "reason": "payment_failed", "source": "system" }
+```
+
+| `reason`         | `source`         | Quando acontece |
+|------------------|------------------|-----------------|
+| `requested`      | `api`            | Você cancelou por [`POST /v2/subscriptions/{id}/cancel`](/pages/v2/assinaturas/cancel) (imediato ou no fim do período) ou pela API v1 |
+| `requested`      | `panel`          | Alguém cancelou pelo dashboard |
+| `requested`      | `system`         | A 4SeletPay cancelou a pedido, sem uso da API nem do dashboard (por exemplo, pelo suporte) |
+| `items_canceled` | `api` ou `panel` | O último item ativo da assinatura foi cancelado |
+| `payment_failed` | `system`         | A primeira fatura foi recusada na criação (assinatura `incomplete_expired`), ou as tentativas de uma fatura se esgotaram com `payment_failure_behavior: "cancel"` |
+| `fraud_denied`   | `system`         | A análise de fraude negou a primeira fatura, no bloqueio direto ou depois do código de verificação. O status continua `incomplete_expired`, porque nenhuma fatura foi paga |
+
+- Um pagamento que reativa uma assinatura cancelada limpa o `cancellation_details`, a menos que ainda haja um cancelamento agendado.
+- Desfazer um cancelamento agendado também o limpa.
+- Cancelamentos concluídos antes de o campo existir vêm `null`. Um cancelamento agendado antes disso aparece como `{ "reason": "requested", "source": "api" }`, mesmo que tenha sido pedido pelo dashboard.
+- O formato v1 dos webhooks não traz o campo.
+
 ---
 
 ## Webhooks
 
 Assinaturas criadas pela v2 enviam os eventos no formato v2. Assinaturas criadas pela v1 continuam no formato v1.
 
-- [Eventos de assinatura](/pages/v2/webhooks/events/subscription): `subscription.canceled`, `subscription.delayed`, `subscription.regularized`, `subscription.suspended` e `subscription.completed`.
+- [Eventos de assinatura](/pages/v2/webhooks/events/subscription): `subscription.canceled`, `subscription.delayed`, `subscription.regularized`, `subscription.suspended`, `subscription.completed` e `subscription.updated`.
 - [Eventos de fatura](/pages/v2/webhooks/events/invoice): `invoice.created`, `invoice.paid` e `invoice.failed`.
 
 <Note>
@@ -420,6 +644,17 @@ Assinaturas criadas pela v2 enviam os eventos no formato v2. Assinaturas criadas
 | `422`  | `subscription_not_cancelable`    | A assinatura não pode ser cancelada no status atual               |
 | `422`  | `subscription_not_updatable`     | O meio de pagamento não pode ser alterado no status atual         |
 | `422`  | `billing_date_not_updatable`     | A data da próxima cobrança não pode ser alterada agora            |
+| `422`  | `boleto_acquirer_unavailable`    | Nenhuma adquirente habilitada na conta emite boleto               |
+| `422`  | `boleto_late_fee_outside_window` | Juros ou multa do boleto começam depois do prazo de pagamento     |
+| `422`  | `boleto_issue_days_invalid`      | `issue_days_before_due` fora de `1` a `30`, ou somado a `payable_after_due_days` não é menor que o ciclo (`param`: `payment.boleto.issue_days_before_due`) |
+| `422`  | `installment_plan_requires_max_invoices` | `installment_plan: true` sem `max_invoices` (`param`: `max_invoices`) |
+| `422`  | `installment_plan_requires_single_installment` | `installment_plan: true` com `payment.card.installments` maior que `1` |
+| `422`  | `payment_failure_behavior_requires_max_invoices` | `payment_failure_behavior: "keep_billing"` sem `max_invoices` (`param`: `payment_failure_behavior`) |
+| `422`  | `boleto_payer_incomplete`        | Troca para boleto: o cliente da assinatura não tem CPF/CNPJ ou endereço completo |
+| `422`  | `boleto_currency_not_supported`  | Troca para boleto: a assinatura não é em BRL                      |
+| `422`  | `boleto_subscription_not_v2`     | Troca para boleto: a assinatura foi criada pela API v1            |
+| `409`  | `subscription_billing_in_progress` | Assinatura com boleto sendo cobrada neste momento. Tente de novo em instantes |
+| `502`  | `subscription_boleto_not_canceled` | A adquirente não cancelou o boleto já emitido para o próximo ciclo. A assinatura não foi alterada |
 | `429`  | `rate_limit_exceeded`            | Muitas tentativas do mesmo comprador                              |
 
 Veja o catálogo completo em [Erros](/pages/v2/start/erros).

@@ -8,18 +8,32 @@ icon: "bag-shopping"
 
 Os **Pedidos** (`Orders`) são gerados automaticamente quando uma cobrança é criada. Um pedido pode conter múltiplas cobranças (charges).
 
+| Método | Rota | O que faz |
+|--------|------|-----------|
+| `GET`  | `/v1/orders` | [Lista os pedidos da conta](/pages/pedidos/list) |
+| `GET`  | `/v1/orders/{order_code}/confirmations` | [Lista as confirmações do pedido](/pages/pedidos/confirmations) |
+| `POST` | `/v1/orders/{order_code}/confirmations/{confirmation_id}/verify` | [Verifica o código](/pages/pedidos/verify) |
+| `POST` | `/v1/orders/{order_code}/confirmations/{confirmation_id}/resend` | [Reenvia o código](/pages/pedidos/resend) |
+
 ---
 
 ## Status de um Pedido
 
-| Status       | Descrição                                                    |
-|--------------|--------------------------------------------------------------|
-| `Pending`    | Aguardando processamento ou pagamento (ex: PIX pendente)     |
-| `Challenged` | Requer verificação adicional do cliente (OTP)                |
-| `Approved`   | Pedido aprovado e pago com sucesso                           |
-| `Declined`   | Pedido recusado pela operadora/gateway                       |
-| `Refunded`   | Pagamento estornado para o cliente                           |
-| `Canceled`   | Pedido cancelado                                             |
+| Status            | Descrição                                                    |
+|-------------------|--------------------------------------------------------------|
+| `New`             | Pedido criado, ainda sem processamento                       |
+| `Pending`         | Aguardando processamento ou pagamento (ex: PIX pendente)     |
+| `Challenged`      | Requer verificação adicional do cliente (OTP)                |
+| `Authorized`      | Cartão autorizado, aguardando captura                        |
+| `RequiresAction`  | Aguardando ação do cliente, como pagar o PIX ou o boleto     |
+| `Paid`            | Pago                                                         |
+| `Fail`            | Pagamento falhou ou foi recusado                             |
+| `Reproved`        | Reprovado                                                    |
+| `Unprocessed`     | Bloqueado pela análise de fraude antes do processamento      |
+| `Canceled`        | Cancelado                                                    |
+| `Reversed`        | Estornado                                                    |
+| `PartialReversed` | Estornado parcialmente                                       |
+| `ChargeBack`      | Contestado pelo portador do cartão                           |
 
 ---
 

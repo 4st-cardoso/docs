@@ -1,6 +1,6 @@
 # 4SeletPay
 
-> 4SeletPay é um gateway de pagamentos brasileiro. Pela API você cobra no cartão de crédito (à vista ou parcelado) e no PIX, cria assinaturas recorrentes com faturas por ciclo, salva cartões para reutilizar, estorna cobranças e recebe webhooks a cada mudança de status. **Para integrações novas, use a API v2**: base `https://app.4seletpay.com.br/api/v2`, autenticação só pela chave de API (`Authorization: Bearer sk_live_...`), valores em **centavos** inteiros. A v1 (base `https://app.4seletpay.com.br/api/v1`, login com e-mail e senha, valores em reais) continua no ar e ainda é a única forma de gerenciar endpoints de webhook pela API.
+> 4SeletPay é um gateway de pagamentos brasileiro. Pela API você cobra no cartão de crédito (à vista ou parcelado), no PIX e no boleto (só na v2), cria assinaturas recorrentes com faturas por ciclo, salva cartões para reutilizar, estorna cobranças e recebe webhooks a cada mudança de status. **Para integrações novas, use a API v2**: base `https://app.4seletpay.com.br/api/v2`, autenticação só pela chave de API (`Authorization: Bearer sk_live_...`), valores em **centavos** inteiros. A v1 (base `https://app.4seletpay.com.br/api/v1`, login com e-mail e senha, valores em reais) continua no ar e ainda é a única forma de gerenciar endpoints de webhook pela API.
 
 Este arquivo é o ponto de partida para integrar a 4SeletPay de ponta a ponta. Leia na ordem: **Antes de começar**, depois o **Guia de integração** do seu caso, depois **Webhooks** e **Checklist**. Os links no fim levam à referência completa de cada rota.
 
@@ -44,6 +44,9 @@ A v2 não tem rotas para estas operações. Use a v1, que exige `POST /v1/login`
 
 - Cadastrar, listar, alterar e remover endpoints de webhook: `/v1/webhook-endpoints`. Você também pode fazer isso no dashboard.
 - Listar entregas de webhook e pedir reenvio: `GET /v1/webhook-events` e `POST /v1/webhook-events/{code}/resend`.
+- Listar pedidos para sincronização: `GET /v1/orders`.
+- Cadastrar recebedores do split e as contas bancárias deles: `/v1/recipients`.
+- Bloquear e desbloquear compradores: `/v1/blocked-clients`.
 
 ## Guia de integração
 
@@ -125,6 +128,29 @@ Trate a resposta pelo `status` do pedido:
 - **Expirou sem pagamento:** chega `charge.expired` (e, em pedido com vários pagamentos, `order.failed`; o pedido fica `canceled`). Ofereça gerar um novo PIX.
 - Para desistir de um PIX ainda aberto: `POST /v2/orders/{id}/cancel`.
 
+### 3b. Boleto
+
+`POST /v2/orders` com um único pagamento boleto:
+
+```json
+{
+  "currency": "BRL",
+  "customer": { "name": "...", "email": "...", "phone": { "ddi": "55", "ddd": "11", "number": "999998888" },
+    "document": { "type": "cpf", "number": "..." },
+    "address": { "zip_code": "...", "street": "...", "number": "...", "neighborhood": "...", "city": "...", "state": "SP" } },
+  "items": [{ "code": "curso", "description": "Curso", "quantity": 1, "amount": 19700 }],
+  "payments": [{ "type": "boleto", "amount": 19700, "boleto": { "due_days": 3 } }]
+}
+```
+
+- **Requisitos:** o boleto é o único pagamento do pedido (combinado com cartão ou PIX → `422 unsupported_payment_method_combination`), só `currency: "BRL"`, `customer.document` com CPF ou CNPJ válido e endereço completo (`zip_code`, `street`, `number`, `neighborhood`, `city`, `state`); sem eles → `422 validation_error`. Conta sem adquirente que emita boleto → `422 boleto_acquirer_unavailable`. A v1 não aceita boleto.
+- **`payments[].boleto` (opcional):** `due_days` (1–30, padrão 3, contados da emissão), `instructions` (máx. 256), `payable_after_due_days` (1–30, padrão 5: dias em que ainda pode ser pago depois do vencimento), `interest` `{ percentage, starts_after_days }` (percentual **ao mês**, > 0, máx. 1, 2 casas) e `fine` `{ percentage, starts_after_days }` (máx. 2). `starts_after_days` ≥ 1 e no máximo `payable_after_due_days` (senão `422 boleto_late_fee_outside_window`). `interest: {}` → `422 validation_error`.
+- **Resposta:** `status: "requires_action"` e `next_action.type: "boleto_display_details"`. Em `next_action.boleto` (e em `payments[].payment_method_details.boleto`): `line` (linha digitável), `barcode`, `barcode_url`, `url` (PDF), `due_date` (`AAAA-MM-DD`), `payable_after_due_days`, `interest`, `fine`, `amount_paid` e `surcharge_amount` (pago acima do valor; os dois `null` até o pagamento).
+- **Pago (valor igual ou maior):** `order.paid` e `charge.paid`. Juros e multa vêm juntos em `surcharge_amount`.
+- **Expirou** (no dia seguinte a `due_date` + `payable_after_due_days`): `charge.expired` e `order.failed`; o pedido fica `failed` com `failure_reason.code: "boleto_expired"` e o pagamento fica `expired`. Se o banco ainda aceitar o pagamento depois, ele é conciliado e o pedido passa a `paid`.
+- **Pago a menos:** `charge.underpaid` (só v2), `charge.failed` e `order.failed`; o pedido fica `canceled` no `GET`, sem `failure_reason`, e o pagamento fica `failed`.
+- **Sem estorno:** `POST /v2/charges/{id}/refund` responde `422 boleto_refund_not_supported`.
+
 ### 4. Assinatura (mensal, anual ou outro ciclo)
 
 `POST /v2/subscriptions` com `Idempotency-Key` (ex.: `sub-<id>`):
@@ -132,8 +158,8 @@ Trate a resposta pelo `status` do pedido:
 ```json
 {
   "code": "assinatura-123",
-  "interval": "day",
-  "interval_count": 30,
+  "interval": "month",
+  "interval_count": 1,
   "customer": {
     "name": "...", "email": "...",
     "phone": { "ddi": 55, "ddd": 11, "number": "999998888" },
@@ -145,11 +171,12 @@ Trate a resposta pelo `status` do pedido:
 }
 ```
 
-- **Ciclo:** `interval` é `day` ou `week`, vezes `interval_count`, até 365 dias. Não existe mês de calendário: "mensal" é `day` × 30 e "anual" é `day` × 365. A data de cobrança desliza em relação ao dia do mês. Se precisar de dia fixo, ajuste com `PUT /v2/subscriptions/{id}/next-billing-date` depois de cada `invoice.paid` (aceita a partir de amanhã).
+- **Ciclo:** `interval` é `day`, `week`, `month` ou `year`, vezes `interval_count`, até 365 dias (`month` conta 30: no máximo 12 meses ou 1 ano). `month` e `year` são de calendário: a cobrança cai sempre no mesmo dia do mês, contado da primeira cobrança (no último dia quando o mês não tem esse dia; ex.: 31/01 → 28/02 → 31/03). Com `day` × 30, a data desliza. Para mudar o dia: `PUT /v2/subscriptions/{id}/next-billing-date` (a partir de amanhã).
 - **Obrigatórios só na assinatura:** `customer.document`, `items[].code`, e `phone.ddi`/`phone.ddd` como inteiros. Se enviar `address`, ele precisa estar completo.
 - A primeira cobrança é imediata (ou em `start_at`, a partir de amanhã). A primeira fatura vem em `latest_invoice`: trate o `status` dela como o de um pedido (`processing`, `requires_action`, `failed`). Para OTP da fatura, use `POST /v2/invoices/{id}/confirm` e `.../confirm/resend`.
 - **Recusa na criação:** `402`, assinatura em `incomplete_expired` e o motivo em `latest_invoice.failure_reason`.
 - **PIX na assinatura:** `payment: { "type": "pix", "pix_expiration": 3600 }`. Cada ciclo gera uma fatura nova com um QR code novo (em `next_action` da fatura e no webhook `invoice.created`). Entregue esse QR code ao seu cliente. Não há PIX Automático.
+- **Boleto na assinatura:** `payment: { "type": "boleto", "boleto": { ... } }` com os mesmos campos do boleto no pedido, valendo para todas as faturas. Exige `currency: "BRL"`, CPF/CNPJ válido e `customer.address`. O boleto de cada renovação vence no dia do ciclo e é emitido 2 dias úteis antes (só fins de semana são pulados, feriados não), ou `payment.boleto.issue_days_before_due` dias corridos antes (1–30; somado a `payable_after_due_days` precisa ser menor que o ciclo, senão `422 boleto_issue_days_invalid`; aceito na criação e em `PUT .../payment-method`; na resposta, `payment_method.boleto.issue_days_before_due`, `null` = padrão); chega no `invoice.created`. Nova tentativa depois de expirar: novo boleto com vencimento em hoje + `due_days`. Falha na emissão antes do ciclo não conta tentativa. Tentativas esgotadas: vale o `payment_failure_behavior`; quando a assinatura é cancelada, os boletos pendentes também são. Cancelar no fim do período, trocar o meio de pagamento ou a data cancelam o boleto já emitido para o próximo ciclo e não pago; se a adquirente não cancelar → `502 subscription_boleto_not_canceled` (nada muda). Durante a emissão da renovação → `409 subscription_billing_in_progress`. Trocar para boleto ou pagar fatura com boleto exige assinatura v2 em BRL com CPF/CNPJ e endereço completo (`422 boleto_subscription_not_v2`, `boleto_currency_not_supported`, `boleto_payer_incomplete`).
 
 Eventos da assinatura, na ordem em que acontecem:
 
@@ -160,14 +187,16 @@ Eventos da assinatura, na ordem em que acontecem:
 | Renovação paga | `invoice.paid` | Estender o acesso até o próximo ciclo. |
 | Renovação recusada | `invoice.failed` + `subscription.delayed` | Avisar o cliente; a assinatura fica `past_due`. |
 | Quitada depois de atrasar | `subscription.regularized` | Normalizar. |
-| Tentativas esgotadas | `subscription.canceled` (ou `subscription.suspended`, se a assinatura tiver `max_invoices`) | Encerrar o acesso. |
+| Tentativas esgotadas | `subscription.canceled` (`payment_failure_behavior: cancel`) ou `subscription.suspended` (`suspend` ou `keep_billing`) | Encerrar ou pausar o acesso. |
 | Cancelada por você | `subscription.canceled` | — |
 | Todas as faturas pagas (`max_invoices`) | `subscription.completed` | Encerrar o ciclo. |
 
-- **Novas tentativas:** uma fatura recusada é cobrada de novo automaticamente, uma vez por dia, até 3 tentativas. Depois disso, a assinatura é cancelada (ou suspensa, com `max_invoices`). Para o cliente quitar antes, use `POST /v2/invoices/{id}/pay` com um novo `payment` (cartão novo, `card.token` ou PIX).
+- **Novas tentativas:** uma fatura recusada é cobrada de novo automaticamente, uma vez por dia, até 3 tentativas. Depois disso, vale o `payment_failure_behavior` enviado na criação (não pode ser alterado): `cancel` (padrão) cancela, com `cancellation_details` `{ "reason": "payment_failed", "source": "system" }`; `suspend` suspende e para de cobrar até a fatura ser paga (aí volta a `active` e o cronograma continua); `keep_billing` (exige `max_invoices`, senão `422 payment_failure_behavior_requires_max_invoices`) suspende, mas continua emitindo as próximas faturas nas datas; a fatura atrasada mantém as tentativas restantes; toda fatura vencida continua pagável; `subscription.regularized` só sem nenhuma vencida; `subscription.completed` só com todas pagas; se a última fatura prevista passa adiante sem pagamento, nenhuma fatura nova sai e a assinatura fica `suspended` até quitar tudo, e então chegam `subscription.regularized` e `subscription.completed`; falha de fatura nova com a assinatura suspensa gera só `invoice.failed`; exceção: primeira fatura cobrada na criação e nenhuma paga → age como `suspend`. Assinaturas anteriores ao campo e toda a v1: com `max_invoices` e falha em cartão ou PIX → suspensa; senão → cancelada. Estorno total ou chargeback de fatura paga não muda o status da assinatura. Para o cliente quitar antes, use `POST /v2/invoices/{id}/pay` com um novo `payment` (cartão novo, `card.token` ou PIX).
 - **Trocar cartão ou meio de pagamento:** `PUT /v2/subscriptions/{id}/payment-method` com `payment` (só em `active` ou `past_due`).
-- **Cancelar:** `POST /v2/subscriptions/{id}/cancel`. É imediato e irreversível; não existe "cancelar no fim do período". Se o seu produto mantém o acesso até o fim do período pago, guarde essa data antes de cancelar.
-- **Parcelado como assinatura:** para cobrar uma venda em N vezes mensais sem usar o parcelamento do cartão, crie uma assinatura com `max_invoices: N`, item no valor total ÷ N e `installments: 1`. Ela termina com `subscription.completed`.
+- **Cancelar:** `POST /v2/subscriptions/{id}/cancel`. Sem corpo, cancela agora (irreversível) e envia `subscription.canceled`. Com `{ "at_period_end": true }` (só em `scheduled`, `incomplete` ou `active`), agenda o cancelamento para a data da próxima cobrança: nenhuma fatura nova sai até lá, a assinatura já traz `cancellation_details` e chega `subscription.updated`; na data, `subscription.canceled`. `cancel_pending_charges` (padrão `true`) cancela as cobranças pendentes antes; se a adquirente recusar → `502 subscription_charges_not_canceled` e nada muda. Desfazer o agendamento: `DELETE /v2/subscriptions/{id}/cancel` (senão `422 subscription_cancel_not_scheduled`).
+- **Cancelar um item:** `DELETE /v2/subscriptions/{id}/items/{code}`. A fatura já criada mantém o item. Cancelar o último item ativo cancela a assinatura (`cancellation_details` `items_canceled`/`api`).
+- **Parcelado como assinatura:** para cobrar uma venda em N vezes mensais sem usar o parcelamento do cartão, crie uma assinatura com `installment_plan: true`, `max_invoices: N`, item no valor total ÷ N e `installments: 1`. Sem `max_invoices` → `422 installment_plan_requires_max_invoices`; mais de 1 parcela no cartão → `422 installment_plan_requires_single_installment`. Ela termina na última fatura, com `subscription.completed`. Volta em `installment_plan` (assinatura) e `subscription_installment_plan` (faturas). Não decide inadimplência (isso é o `payment_failure_behavior`).
+- **Motivo do cancelamento:** `cancellation_details` `{ reason, source }` na assinatura e em todos os `subscription.*`, preenchido quando cancelada ou com cancelamento agendado, senão `null`. `reason`: `requested` (`source` `api`, `panel` ou `system`), `items_canceled` (`api` ou `panel`), `payment_failed` (`system`: recusa da primeira fatura ou tentativas esgotadas) e `fraud_denied` (`system`). Cancelamentos concluídos antes do campo vêm `null`; agendados antes dele, `requested`/`api`.
 
 ### 5. Cupons e descontos
 
@@ -179,6 +208,7 @@ Eventos da assinatura, na ordem em que acontecem:
 
 - `POST /v2/charges/{id}/refund` com o `id` da cobrança (`cha_...`, o `payments[].id` do pedido). Sem `amount`, estorna o saldo; parcial a partir de `100` centavos.
 - É assíncrono: a cobrança fica `refund_processing` e o resultado chega em `charge.refunded` ou `charge.partial_refunded` (e `order.refunded` quando o pedido inteiro foi estornado). Um estorno por vez.
+- Boleto não tem estorno pela API: `422 boleto_refund_not_supported`.
 
 ### 7. Cartão salvo
 
@@ -202,11 +232,11 @@ Onde está o identificador em cada evento:
 | `invoice.*` | a fatura | `data.id` = id da fatura; `data.subscription` = id da assinatura |
 | `subscription.*` | a assinatura | `data.id` = id da assinatura; `data.metadata` traz o que você enviou |
 
-Eventos da v2: `order.paid`, `order.failed`, `order.refunded`, `order.chargeback`; `charge.created`, `charge.pending`, `charge.paid`, `charge.failed`, `charge.reproved`, `charge.refunded`, `charge.partial_refunded`, `charge.chargeback`, `charge.expired`, `charge.canceled`; `invoice.created`, `invoice.paid`, `invoice.failed`; `subscription.canceled`, `subscription.delayed`, `subscription.regularized`, `subscription.suspended`, `subscription.completed`.
+Eventos da v2: `order.paid`, `order.failed`, `order.canceled` (só quando você cancela o pedido), `order.refunded`, `order.chargeback`; `charge.created`, `charge.pending`, `charge.paid`, `charge.failed`, `charge.reproved`, `charge.refunded`, `charge.partial_refunded`, `charge.chargeback`, `charge.expired`, `charge.canceled`, `charge.underpaid` (boleto pago a menos, só v2); `invoice.created`, `invoice.paid`, `invoice.failed`; `subscription.canceled`, `subscription.delayed`, `subscription.regularized`, `subscription.suspended`, `subscription.completed`, `subscription.updated` (alteração feita pela API, só v2).
 
 - Em assinatura v2, o pagamento da fatura chega como `invoice.paid` (não `charge.paid`).
 - O pedido aguardando código de verificação só notifica no formato v1 (`order.challenged`). Na v2, use a resposta da criação.
-- O vocabulário do `charge.*` difere do da API: `payment_method` vem como `credit_card` (não `card`), `amount` e `amount_refunded` em centavos, e `card` vem `null` quando não há cartão.
+- O vocabulário do `charge.*` difere do da API: `payment_method` vem como `credit_card` (não `card`), `amount` e `amount_refunded` em centavos, e `card` vem `null` quando não há cartão. `transaction.acquirer_message` é texto livre para exibição, no idioma da plataforma (ex.: `PIX gerado`, `Boleto gerado`, `Cancelada pela API: Pendente -> Cancelada`): nunca use para decisão; use `type` e `data.status`.
 
 ## Checklist (os erros mais comuns)
 
@@ -236,7 +266,7 @@ Eventos da v2: `order.paid`, `order.failed`, `order.refunded`, `order.chargeback
 - Captura: cartão sem `capture_method` é `manual` (pedido fica `requires_capture` e exige `POST /v2/orders/{id}/capture`). `automatic` faz a venda direta. Vários cartões sem PIX: todos com o mesmo `capture_method` (senão `422 validation_error` em `payments.N.capture_method`); todos `automatic` → capturados assim que todos forem autorizados; todos `manual` → `requires_capture`. Em cartão + PIX, os cartões são capturados automaticamente quando o PIX é pago, e `capture_method: "manual"` → `422 validation_error` em `payments.N.capture_method`.
 - Limites: 120 req/min por chave e por conta (resposta `429` no envelope, `code` `api_rate_limited`, `type` `invalid_request_error` — identifique pelo `code`); 2 tentativas/min por comprador e itens em pedidos e assinaturas (`429 rate_limit_exceeded`); 10 cartões/min por conta (`429 card_tokenization_rate_limited`); reenvio do código de verificação 5/min por IP de origem (compartilhado entre contas no mesmo servidor, `429` fora do envelope, `{ "message": "Too Many Attempts." }`); nas rotas de reenvio o `429` pode vir dos dois limites, com corpos diferentes.
 - `GET /v2/orders/{id}` só encontra pedidos criados pela v2.
-- PIX expirado em pedido com vários pagamentos encerra o pedido: as autorizações dos cartões são liberadas, ele fica `canceled` no `GET` e o webhook que chega é `order.failed` (não existe `order.canceled` na v2). Com cartão no pedido, o PIX expira em no máximo 24h (`pix_expiration` ≤ 86400).
+- PIX expirado em pedido com vários pagamentos encerra o pedido: as autorizações dos cartões são liberadas, ele fica `canceled` no `GET` e o webhook que chega é `order.failed` (o `order.canceled` só sai quando você cancela o pedido). Com cartão no pedido, o PIX expira em no máximo 24h (`pix_expiration` ≤ 86400).
 - `requires_action` pode vir com `next_action: null` quando o código de verificação já foi confirmado ou expirou; trate o nulo.
 - Moeda: `currency` na requisição indica a moeda dos valores enviados. A conversão para real acontece uma vez e a adquirente sempre recebe BRL. Pedido, pagamento, cobrança, fatura e o webhook `charge.*` respondem `amount` e `currency` em BRL, com `original_amount` e `original_currency`; `exchange_rate` (1 unidade da moeda enviada = X reais, `null` em BRL) vem em pagamento, cobrança, fatura e no webhook, mas não no pedido. Na fatura, `items` e os descontos e acréscimos `fixed` também saem em BRL, convertidos pela `exchange_rate` da fatura (`percentage` não é convertido). Soma garantida ao centavo: Σ `items[].amount_total` − Σ `discounts[].amount_applied` + Σ `increments[].amount_applied` = `amount`; somar `items[].amount × quantity` não tem essa garantia. O total de descontos aplicados é limitado ao valor dos itens, repartido na proporção do valor declarado; acréscimos não têm limite. A assinatura continua na moeda em que o preço foi acordado.
 - PayPal: processa apenas cobranças em `BRL` (pedido, assinatura ou fatura); uma cobrança com `currency` diferente de `BRL` é recusada com `402`, mesmo com a conversão para real, e `failure_reason`, não com erro de requisição. O PayPal nunca é escolhido para pedidos com dois ou mais pagamentos; se for a única adquirente da conta, esses pedidos retornam `422 payment_method_unavailable`. Em pedido com vários pagamentos, `payment_method_unavailable` (`param` `payments.N`) substitui `acquirer_feature_not_supported`, que continua valendo para pedido com um único pagamento.
@@ -254,11 +284,11 @@ Eventos da v2: `order.paid`, `order.failed`, `order.refunded`, `order.chargeback
 
 ## Pedidos (v2)
 
-- [Referência de pedidos](https://docs.4seletpay.com.br/pages/v2/pedidos/reference): pedido com N pagamentos (`payment_intent`; cartão, PIX ou os dois, tudo ou nada), status, `amount_refunded` (pedido) e `amount_refundable` (pagamento), `next_action` (`pix_display_qr_code`, `otp_confirmation`), captura e split por pagamento.
+- [Referência de pedidos](https://docs.4seletpay.com.br/pages/v2/pedidos/reference): pedido com N pagamentos (`payment_intent`; cartão, PIX ou os dois, tudo ou nada; ou um único boleto), status, `amount_refunded` (pedido) e `amount_refundable` (pagamento), `next_action` (`pix_display_qr_code`, `boleto_display_details`, `otp_confirmation`), captura e split por pagamento.
 - [POST /v2/orders](https://docs.4seletpay.com.br/pages/v2/pedidos/create): cria um pedido. Obrigatórios: `customer.name`, `customer.email`, `customer.phone.{ddi,ddd,number}`, `payments[].amount` (centavos), `items[].{description,quantity,amount}`. Cartão: `card.token` ou `card.{number,holder_name,exp_month,exp_year,cvc}`. Opcional `customer.address` (zip_code, street, number, neighborhood, complement, city, state, country), todos os campos opcionais — endereço parcial é aceito, diferente da assinatura. A soma dos itens deve ser igual à soma dos pagamentos. Opcional `external_reference`: única por conta, máx. 191, espaços das pontas removidos, string vazia = não enviada; pedidos e assinaturas têm espaços separados; referência repetida é recusada antes de qualquer cobrança, nada é criado e a resposta não traz o recurso existente (não é idempotência); repetida responde `409` `external_reference_already_used` (`param` `external_reference`); volta no pedido, em `external_reference` da cobrança e em `order.external_reference` do webhook `charge.*`. Opcional `international` (boolean): restringe a escolha às adquirentes habilitadas para compra internacional; não tem relação com `currency`. Responde `201` ou `402`.
 - [GET /v2/orders/{id}](https://docs.4seletpay.com.br/pages/v2/pedidos/get): consulta um pedido criado pela v2.
 - [POST /v2/orders/{id}/capture](https://docs.4seletpay.com.br/pages/v2/pedidos/capture): captura um pedido `requires_capture`. Responde `200` ou `402`. `422 order_not_capturable` também quando um pagamento já foi devolvido ou o PIX não está pago. `409 order_operation_in_progress` se outra captura, cancelamento ou confirmação do pedido estiver em andamento.
-- [POST /v2/orders/{id}/cancel](https://docs.4seletpay.com.br/pages/v2/pedidos/cancel): cancela um pedido `requires_capture` ou `requires_action`. Libera todos os pagamentos (desfaz autorizações, estorna capturados, cancela PIX pendente). `502 order_cancel_incomplete` (`api_error`): o pedido não foi cancelado e continua aberto; repita. `409 order_operation_in_progress` como na captura.
+- [POST /v2/orders/{id}/cancel](https://docs.4seletpay.com.br/pages/v2/pedidos/cancel): cancela um pedido `requires_capture` ou `requires_action`. Libera todos os pagamentos (desfaz autorizações, estorna capturados, cancela PIX ou boleto pendente). `502 order_cancel_incomplete` (`api_error`): o pedido não foi cancelado e continua aberto; repita. `409 order_operation_in_progress` como na captura. `409 order_paid_during_cancellation`: um pagamento pendente foi pago durante o cancelamento; o pedido não foi cancelado. Sucesso dispara `order.canceled` e `charge.canceled` para cada pendente cancelado (não para autorização de cartão desfeita).
 - [POST /v2/orders/{id}/confirm](https://docs.4seletpay.com.br/pages/v2/pedidos/confirm): confirma o código de verificação (`code`) de um pedido aguardando verificação. Um único código vale para o pedido inteiro. `409 order_operation_in_progress` como na captura.
 - [POST /v2/orders/{id}/confirm/resend](https://docs.4seletpay.com.br/pages/v2/pedidos/resend-confirmation): reenvia o código (5 por minuto por IP).
 
@@ -266,7 +296,7 @@ Eventos da v2: `order.paid`, `order.failed`, `order.refunded`, `order.chargeback
 
 - [Referência de cobranças](https://docs.4seletpay.com.br/pages/v2/cobrancas/reference): visão financeira de cada pagamento (`amount_refunded`, `amount_refundable`, `status`).
 - [GET /v2/charges/{id}](https://docs.4seletpay.com.br/pages/v2/cobrancas/get): consulta uma cobrança.
-- [POST /v2/charges/{id}/refund](https://docs.4seletpay.com.br/pages/v2/cobrancas/refund): estorna total ou parcialmente (assíncrono).
+- [POST /v2/charges/{id}/refund](https://docs.4seletpay.com.br/pages/v2/cobrancas/refund): estorna total ou parcialmente (assíncrono). Boleto não pode ser estornado (`422 boleto_refund_not_supported`).
 
 ## Cartões (v2)
 
@@ -276,10 +306,16 @@ Eventos da v2: `order.paid`, `order.failed`, `order.refunded`, `order.chargeback
 
 ## Assinaturas (v2)
 
-- [Referência de assinaturas](https://docs.4seletpay.com.br/pages/v2/assinaturas/reference): cobrança recorrente. `interval` (`day` ou `week`) × `interval_count`, até 365 dias; não existe mês de calendário. Status: `incomplete`, `incomplete_expired`, `scheduled`, `active`, `past_due`, `suspended`, `canceled`, `completed`. Descontos e acréscimos.
+- [Referência de assinaturas](https://docs.4seletpay.com.br/pages/v2/assinaturas/reference): cobrança recorrente. `interval` (`day`, `week`, `month` ou `year`) × `interval_count`, até 365 dias; `month` e `year` são de calendário. Status: `incomplete`, `incomplete_expired`, `scheduled`, `active`, `past_due`, `suspended`, `canceled`, `completed`. Descontos e acréscimos.
 - [POST /v2/subscriptions](https://docs.4seletpay.com.br/pages/v2/assinaturas/create): cria uma assinatura. A primeira fatura vem em `latest_invoice`. Responde `201` ou `402`. Opcional `external_reference`: única por conta, máx. 191, espaços das pontas removidos, string vazia = não enviada; pedidos e assinaturas têm espaços separados; referência repetida é recusada antes de qualquer cobrança, nada é criado e a resposta não traz o recurso existente (não é idempotência); repetida responde `409` `external_reference_already_used`. Volta em `external_reference` da assinatura e em `subscription_external_reference` de cada fatura.
 - [GET /v2/subscriptions/{id}](https://docs.4seletpay.com.br/pages/v2/assinaturas/get): consulta uma assinatura.
-- [POST /v2/subscriptions/{id}/cancel](https://docs.4seletpay.com.br/pages/v2/assinaturas/cancel): cancela de imediato.
+- [POST /v2/subscriptions/{id}/cancel](https://docs.4seletpay.com.br/pages/v2/assinaturas/cancel): cancela agora ou, com `at_period_end: true`, no fim do período; `cancel_pending_charges`.
+- [DELETE /v2/subscriptions/{id}/cancel](https://docs.4seletpay.com.br/pages/v2/assinaturas/revoke-cancel): desfaz o cancelamento agendado.
+- [DELETE /v2/subscriptions/{id}/items/{code}](https://docs.4seletpay.com.br/pages/v2/assinaturas/cancel-item): cancela um item; o último cancela a assinatura.
+- [POST /v2/subscriptions/{id}/items](https://docs.4seletpay.com.br/pages/v2/assinaturas/add-item): adiciona um item (`code` único, `description`, `quantity`, `amount` até 1000000, opcional `interval`/`interval_count` igual ou múltiplo do ciclo da assinatura na mesma família, `cycles`). Entra na próxima fatura, sem proporcional. Erros: `subscription_item_already_exists`, `interval_not_aligned`, `subscription_not_editable`, `subscription_has_fixed_split`.
+- [GET /v2/subscriptions/{id}/upcoming-invoice](https://docs.4seletpay.com.br/pages/v2/assinaturas/upcoming-invoice): prévia da próxima fatura (`object: upcoming_invoice`, `number`, `billing_at`, `amount`, itens que vencem nela, ajustes com `amount_applied`), na moeda da assinatura; nada é cobrado. `422 subscription_no_upcoming_invoice` quando nada mais será cobrado.
+- [POST /v2/subscriptions/{id}/discounts](https://docs.4seletpay.com.br/pages/v2/assinaturas/add-discount) e [/increments](https://docs.4seletpay.com.br/pages/v2/assinaturas/add-increment): adiciona um ajuste (`type` `fixed`/`percentage`, `value`, `cycles`, `item_code`) a partir da próxima fatura; volta em `discounts[]`/`increments[]` com `id` `adj_...` e `cycles_applied`. Erros: `adjustment_item_not_found`, `subscription_not_adjustable`, `split_not_combinable_with_adjustments`.
+- [DELETE /v2/subscriptions/{id}/discounts/{code}](https://docs.4seletpay.com.br/pages/v2/assinaturas/remove-discount) e [/increments/{code}](https://docs.4seletpay.com.br/pages/v2/assinaturas/remove-increment): remove o ajuste pelo `id` (`adj_...`); faturas já criadas o mantêm.
 - [PUT /v2/subscriptions/{id}/payment-method](https://docs.4seletpay.com.br/pages/v2/assinaturas/payment-method): troca o meio de pagamento (`payment`).
 - [PATCH /v2/subscriptions/{id}/items/{code}](https://docs.4seletpay.com.br/pages/v2/assinaturas/update-item): altera `quantity`, `amount` ou `description` de um item.
 - [PUT /v2/subscriptions/{id}/next-billing-date](https://docs.4seletpay.com.br/pages/v2/assinaturas/next-billing-date): muda a próxima cobrança (`next_billing_at`, a partir de amanhã).
@@ -289,7 +325,7 @@ Eventos da v2: `order.paid`, `order.failed`, `order.refunded`, `order.chargeback
 
 - [Referência de faturas](https://docs.4seletpay.com.br/pages/v2/faturas/reference): a fatura de cada ciclo da assinatura, com pagamentos, `attempts`, `failure_reason` e `amount_refunded`. Estorno parcial mantém a fatura `paid`; `partially_refunded` só em faturas antigas.
 - [GET /v2/invoices/{id}](https://docs.4seletpay.com.br/pages/v2/faturas/get): consulta uma fatura.
-- [POST /v2/invoices/{id}/pay](https://docs.4seletpay.com.br/pages/v2/faturas/pay): paga uma fatura com um novo `payment`. Responde `200` ou `402`.
+- [POST /v2/invoices/{id}/pay](https://docs.4seletpay.com.br/pages/v2/faturas/pay): paga uma fatura com um novo `payment`. Responde `200` ou `402`. `409 invoice_operation_in_progress` quando a assinatura está sendo cobrada naquele instante (qualquer meio) ou há uma tentativa de cartão da fatura em andamento criada nas últimas 24 h (pendente, em processamento ou autorizada; aguardando OTP só enquanto o código vale, 15 min; ainda não enviada à adquirente, só nos primeiros 10 min). PIX e boleto pendentes não bloqueiam: são substituídos. O pay-overdue da v1 também responde `409` quando a assinatura está sendo cobrada.
 - [POST /v2/invoices/{id}/confirm](https://docs.4seletpay.com.br/pages/v2/faturas/confirm): confirma o código de verificação da fatura.
 - [POST /v2/invoices/{id}/confirm/resend](https://docs.4seletpay.com.br/pages/v2/faturas/resend-confirmation): reenvia o código (5 por minuto por IP).
 
@@ -313,12 +349,12 @@ Eventos da v2: `order.paid`, `order.failed`, `order.refunded`, `order.chargeback
 
 ## API v1 (legado)
 
-> Use só para o que a v2 ainda não cobre (webhooks) ou em integrações existentes. Base `https://app.4seletpay.com.br/api/v1`. Autenticação: `POST /v1/login` com `email` e `password`, depois `Authorization: Bearer <access_token>` e `account: <codigo_da_conta>` em toda rota. Valores de cobrança em **reais** com decimais (`97.99`); o `value` do estorno parcial é em centavos. Respostas no envelope `{ "mensagem", "erro", "mensagenserro", "codigoretorno", "id", "data" }`; listagens no formato do paginador.
+> Use só para o que a v2 ainda não cobre (webhooks) ou em integrações existentes. Base `https://app.4seletpay.com.br/api/v1`. Autenticação: `POST /v1/login` com `email` e `password`, depois `Authorization: Bearer <access_token>` e `account: <codigo_da_conta>` em toda rota que age sobre uma conta. O usuário precisa ter vínculo com a conta; se a conta também vier no header `Account-Code` ou na URL, todos precisam indicar a mesma conta. Conta ausente, divergente ou sem vínculo → `422` (vale também para `/v1/recipients`). Valores de cobrança em **reais** com decimais (`97.99`); o `value` do estorno parcial é em centavos. Respostas no envelope `{ "mensagem", "erro", "mensagenserro", "codigoretorno", "id", "data" }`; listagens no formato do paginador.
 
 - [Autenticação v1](https://docs.4seletpay.com.br/pages/autenticacao/reference) e [POST /v1/login](https://docs.4seletpay.com.br/pages/autenticacao/login).
 - [Chave de API](https://docs.4seletpay.com.br/pages/autenticacao/chave-de-api): autentica a v2 e a análise de fraude.
 - [Cobranças v1](https://docs.4seletpay.com.br/pages/cobrancas/reference): `POST /v1/charge` com `client`, `payment` e `items`; consulta, cancelamento e estorno.
-- [Pedidos v1](https://docs.4seletpay.com.br/pages/pedidos/reference): confirmações OTP por `confirmation_id`.
+- [Pedidos v1](https://docs.4seletpay.com.br/pages/pedidos/reference): confirmações OTP por `confirmation_id`. [GET /v1/orders](https://docs.4seletpay.com.br/pages/pedidos/list): lista paginada (paginador Laravel) de pedidos e faturas da conta, ordenada por `updated_at` crescente; filtros `updated_since`, `updated_until`, `per_page` (padrão 10, máx. 200), `page`; `value` em reais e `canceled_amount` em centavos.
 - [Cartões v1](https://docs.4seletpay.com.br/pages/cartoes/reference): `POST /v1/clients/{clientCode}/cards/tokens`, tokenização assíncrona com eventos `card.*`.
 - [Assinaturas v1](https://docs.4seletpay.com.br/pages/assinaturas/reference): `subscription.interval` em dias; cancelamento, troca de cartão e de meio de pagamento.
 - [Faturas v1](https://docs.4seletpay.com.br/pages/faturas/reference): `POST /v1/invoices/{invoice_code}/pay-overdue`.
@@ -344,6 +380,14 @@ Eventos da v2: `order.paid`, `order.failed`, `order.refunded`, `order.chargeback
 - [GET /v1/subscriptions/{subscription_code}/invoices](https://docs.4seletpay.com.br/pages/assinaturas/invoices): Lista faturas geradas por uma assinatura.
 - [GET /v1/subscriptions/{subscription_code}/items](https://docs.4seletpay.com.br/pages/assinaturas/items): Lista os itens de uma assinatura.
 - [PUT /v1/subscriptions/{subscription_code}/items/{item_code}](https://docs.4seletpay.com.br/pages/assinaturas/update-item): Atualiza um item da assinatura (ex: valor ou descrição).
+
+### Outras rotas v1
+
+- [Entregas de webhook](https://docs.4seletpay.com.br/pages/webhook-events/list): `GET /v1/webhook-events` (paginador Laravel; filtros `updated_since`, `updated_until`, `success`, `event` com prefixo terminado em `.`, `url`; itens com `code` `hook_...`, `status_code` e `sucess` com essa grafia) e [`POST /v1/webhook-events/{code}/resend`](https://docs.4seletpay.com.br/pages/webhook-events/resend) (`200` confirmado, `400` endpoint não respondeu `2xx`, `404`).
+- [Clientes bloqueados](https://docs.4seletpay.com.br/pages/clientes-bloqueados/reference): `GET /v1/blocked-clients?accounts[]=...` (busca por e-mail ou documento, `per_page` até 100), `POST` com `{ "type": "email" | "cpf", "data": [...] }` (bloqueio manual; já bloqueados são ignorados; um inválido recusa a lista com `422`) e `DELETE` com `{ "ids": [...] }` (bloqueio permanente ou por chargeback não sai pela API: `not_removed` com `permanent_block`; nenhum removido → `422`).
+- [GET /v1/currencies/{code}](https://docs.4seletpay.com.br/pages/moedas/get): cotação mais recente em real (`rate`, `converted_brl` para `amount`, `is_stale` após 25 h). Só token de login, sem header `account`, sem envelope.
+- [GET /v1/utils/time-zones](https://docs.4seletpay.com.br/pages/utilitarios/time-zones): identificadores IANA em `times-zones`.
+- [Análise de fraude](https://docs.4seletpay.com.br/pages/analise-de-fraude/list): `GET /v1/fraud/risk-analyses` (filtros `status`, `risk_level`, `external_reference`, `start_date`, `end_date`, `per_page` até 100) e [`GET /v1/fraud/risk-analyses/{code}`](https://docs.4seletpay.com.br/pages/analise-de-fraude/get), pela chave de API.
 
 ### Eventos de webhook v1
 

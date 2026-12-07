@@ -8,11 +8,20 @@ Os eventos de assinatura são enviados no formato v2 apenas para assinaturas cri
 
 | Evento                     | Quando acontece                                                        |
 |----------------------------|------------------------------------------------------------------------|
-| `subscription.canceled`    | A assinatura foi cancelada                                             |
+| `subscription.canceled`    | A assinatura foi cancelada. O motivo vem em `data.cancellation_details` |
 | `subscription.delayed`     | Uma cobrança da assinatura falhou. É enviado a **cada** tentativa que falha |
-| `subscription.regularized` | A assinatura em atraso foi paga                                        |
-| `subscription.suspended`   | A assinatura foi suspensa                                              |
-| `subscription.completed`   | A assinatura pagou a última fatura prevista em `max_invoices`. É enviado uma única vez |
+| `subscription.regularized` | A assinatura em atraso foi paga. Com `payment_failure_behavior: "keep_billing"`, só quando não resta nenhuma fatura vencida |
+| `subscription.suspended`   | As tentativas de uma fatura se esgotaram com `payment_failure_behavior` `suspend` ou `keep_billing` |
+| `subscription.completed`   | Todas as faturas previstas em `max_invoices` foram pagas. É enviado uma única vez |
+| `subscription.updated`     | Você alterou a assinatura pela API: meio de pagamento, data da próxima cobrança, itens, descontos ou acréscimos, ou agendou ou desfez um cancelamento no fim do período. **Só no formato v2** |
+
+<Note>
+  Com `keep_billing`, uma fatura nova que falha com a assinatura já `suspended` gera só `invoice.failed`. Veja [Falha de pagamento](/pages/v2/assinaturas/reference#falha-de-pagamento).
+</Note>
+
+<Info>
+  Todos os eventos `subscription.*` trazem `data.cancellation_details`: o motivo e a origem de um cancelamento concluído ou agendado, ou `null`. Veja [Motivo do cancelamento](/pages/v2/assinaturas/reference#motivo-do-cancelamento).
+</Info>
 
 <Note>
   Não existe `subscription.created`. A primeira fatura já vem em `latest_invoice`, na resposta de `POST /v2/subscriptions`.
@@ -46,6 +55,9 @@ Os eventos de assinatura são enviados no formato v2 apenas para assinaturas cri
     "discounts": [],
     "increments": [],
     "max_invoices": 12,
+    "installment_plan": false,
+    "payment_failure_behavior": "cancel",
+    "cancellation_details": { "reason": "requested", "source": "api" },
     "invoices_paid": 3,
     "minimum_price": null,
     "payment_method": {

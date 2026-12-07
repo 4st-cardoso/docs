@@ -1,0 +1,26 @@
+---
+title: "Consultar análise"
+openapi: "GET /v1/fraud/risk-analyses/{code}"
+---
+
+Consulta uma análise de risco pelo `id` (`fan_...`) devolvido em [Analisar risco](/pages/analise-de-fraude/create).
+
+<Warning>
+  Esta rota usa a sua **chave de API (secret key)**, **não** o token de login (JWT) das demais rotas da v1. Envie `Authorization: Bearer sk_...`.
+</Warning>
+
+A resposta é o mesmo objeto de [Analisar risco](/pages/analise-de-fraude/create). Veja os campos em [O que você recebe](/pages/analise-de-fraude/reference#o-que-você-recebe).
+
+```json Resposta (HTTP 404)
+{
+  "error": {
+    "type": "invalid_request_error",
+    "code": "resource_not_found",
+    "message": "Risk analysis not found."
+  }
+}
+```
+
+<Note>
+  Uma análise de outra conta também responde `404`.
+</Note>

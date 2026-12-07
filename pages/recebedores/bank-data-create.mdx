@@ -1,0 +1,86 @@
+---
+title: "Cadastrar conta bancária"
+openapi: "POST /v1/recipients/{receiverCode}/bank-data"
+---
+
+<Note>
+  Requer o token de login no header `Authorization` e o header `account` com o código da conta. O recebedor é identificado pelo `receiverCode` na URL.
+</Note>
+
+Cadastra uma conta bancária para o recebedor. Envie os dados dentro do objeto `default_bank_account`.
+
+| Campo                                      | Tipo    | Req. | Descrição                                                         |
+|--------------------------------------------|---------|------|-------------------------------------------------------------------|
+| `default_bank_account`                     | object  | Sim  | Dados da conta bancária                                           |
+| `default_bank_account.bank`                | string  | Sim  | Código do banco (1 a 3 dígitos)                                   |
+| `default_bank_account.branch_number`       | string  | Sim  | Agência (1 a 4 dígitos)                                           |
+| `default_bank_account.branch_check_digit`  | string  | Não  | Dígito da agência (1 dígito ou `X`)                               |
+| `default_bank_account.account_number`      | string  | Sim  | Número da conta (1 a 13 dígitos)                                  |
+| `default_bank_account.account_check_digit` | string  | Não  | Dígito da conta (1 ou 2 caracteres, dígitos ou `X`)               |
+| `default_bank_account.account_type`        | string  | Sim  | `checking` (corrente) ou `savings` (poupança)                     |
+| `default_bank_account.holder_name`         | string  | Sim  | Nome do titular (máx. 150)                                        |
+| `default_bank_account.holder_document`     | string  | Sim  | CPF ou CNPJ válido do titular (máx. 20)                           |
+| `default_bank_account.type_pix`            | string  | Não  | Tipo da chave PIX: `cpf`, `cnpj`, `phone`, `email` ou `random_key` |
+| `default_bank_account.key_pix`             | string  | Não  | Chave PIX (máx. 200). Exige `type_pix` e precisa seguir o formato do tipo |
+| `default_bank_account.primary`             | boolean | Não  | `true` para cadastrar a conta já como principal                   |
+
+```json Conta principal com PIX
+{
+  "default_bank_account": {
+    "bank": "001",
+    "branch_number": "1234",
+    "branch_check_digit": "5",
+    "account_number": "123456",
+    "account_check_digit": "7",
+    "account_type": "checking",
+    "holder_name": "Maria da Silva",
+    "holder_document": "12345678909",
+    "type_pix": "cpf",
+    "key_pix": "12345678909",
+    "primary": true
+  }
+}
+```
+
+## Conta principal
+
+- A primeira conta do recebedor é sempre a principal, com ou sem `primary`.
+- Com `primary: true`, a nova conta vira a principal e a anterior deixa de ser.
+- O processamento nas adquirentes começa quando a conta cadastrada é a principal. Uma conta cadastrada sem `primary` fica salva, sem processamento.
+- A conta principal não pode ser trocada enquanto houver um saque do recebedor em andamento.
+
+<Info>
+  O processamento é assíncrono. A resposta traz `status: "processing"`, e o resultado chega pelo webhook `receiver.bank_data_ready` ou `receiver.bank_data_failed`. Veja [Webhooks](/pages/recebedores/reference#webhooks).
+</Info>
+
+## Resposta
+
+| Campo       | Tipo   | Descrição                                |
+|-------------|--------|------------------------------------------|
+| `code`      | string | Código do recebedor (`re_...`)           |
+| `bank_code` | string | Código da conta cadastrada (`rb_...`)    |
+| `status`    | string | Sempre `processing`                      |
+
+## Erros específicos
+
+| Status | `mensagenserro`                              | Quando acontece                                              |
+|--------|----------------------------------------------|--------------------------------------------------------------|
+| `404`  | —                                            | O recebedor não existe ou é de outra conta                   |
+| `422`  | `RECEIVER_NOT_ELIGIBLE_<STATUS>`             | O status do recebedor não aceita dados bancários. Só `pending_activation` e `active` aceitam |
+| `422`  | `{ "primary_bank_locked_by_withdrawal": "..." }` | Há um saque do recebedor em andamento e a conta seria a nova principal |
+| `422`  | —                                            | Campo inválido (formato `{ message, errors }`)               |
+
+```json Recebedor não elegível (HTTP 422)
+{
+  "mensagem": "Receiver is not eligible for bank-data submission while in status 'rejected'.",
+  "erro": true,
+  "mensagenserro": ["RECEIVER_NOT_ELIGIBLE_REJECTED"],
+  "id": "00000000-0000-0000-0000-000000000000",
+  "codigoretorno": 422,
+  "data": []
+}
+```
+
+<Tip>
+  Envie o header `Idempotency-Key` para reenviar com segurança sem cadastrar a mesma conta duas vezes.
+</Tip>

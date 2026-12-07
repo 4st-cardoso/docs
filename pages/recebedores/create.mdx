@@ -1,0 +1,212 @@
+---
+title: "Cadastrar recebedor"
+openapi: "POST /v1/recipients"
+---
+
+<Note>
+  Requer o token de login no header `Authorization` e o header `account` com o código da conta. Veja [Recebedores](/pages/recebedores/reference#autenticação).
+</Note>
+
+Cadastra um recebedor pessoa física (`individual`) ou jurídica (`corporation`). Na mesma requisição, a 4SeletPay confere os dados com a base de CPF/CNPJ. O `code` devolvido é o `receiver_code` que você usa no split.
+
+<Info>
+  Um recebedor criado pela API nunca é o recebedor principal da conta.
+</Info>
+
+## Campos
+
+| Campo                     | Tipo   | Req. | Descrição                                           |
+|---------------------------|--------|------|-----------------------------------------------------|
+| `external_reference_code` | string | Não  | Seu identificador para o recebedor (máx. 100)       |
+| `register_information`    | object | Sim  | Dados cadastrais (veja abaixo)                      |
+| `default_bank_account`    | object | Não  | Conta bancária. Veja [Conta bancária](#conta-bancária) |
+
+### Dados cadastrais (`register_information`)
+
+| Campo          | Tipo   | Req. | Descrição                                                                 |
+|----------------|--------|------|---------------------------------------------------------------------------|
+| `type`         | string | Sim  | `individual` (pessoa física) ou `corporation` (pessoa jurídica)           |
+| `document`     | string | Sim  | CPF válido para `individual` ou CNPJ válido para `corporation`            |
+| `email`        | string | Sim  | E-mail (máx. 150)                                                         |
+| `phone`        | string | Sim  | Telefone brasileiro com DDD, de 10 a 13 dígitos. Com DDI, começa com `55` |
+| `main_address` | object | Sim  | Endereço (veja abaixo)                                                    |
+
+### Pessoa física (`type: "individual"`)
+
+| Campo                     | Tipo    | Req. | Descrição                                     |
+|---------------------------|---------|------|-----------------------------------------------|
+| `name`                    | string  | Sim  | Nome completo (3 a 150)                       |
+| `mother_name`             | string  | Sim  | Nome da mãe (3 a 150)                         |
+| `birthdate`               | string  | Sim  | Data de nascimento (`YYYY-MM-DD`), anterior a hoje |
+| `professional_occupation` | string  | Sim  | Profissão (3 a 150)                           |
+| `monthly_income`          | integer | Sim  | Renda mensal em centavos (mín. `0`)           |
+
+### Pessoa jurídica (`type: "corporation"`)
+
+| Campo            | Tipo    | Req. | Descrição                                   |
+|------------------|---------|------|---------------------------------------------|
+| `company_name`   | string  | Sim  | Razão social (3 a 150)                      |
+| `trading_name`   | string  | Sim  | Nome fantasia (3 a 150)                     |
+| `annual_revenue` | integer | Sim  | Faturamento anual em centavos (mín. `0`)    |
+| `main_partner`   | object  | Sim  | Sócio-administrador (veja abaixo)           |
+
+### Sócio-administrador (`main_partner`)
+
+| Campo                     | Tipo    | Req. | Descrição                                     |
+|---------------------------|---------|------|-----------------------------------------------|
+| `document`                | string  | Sim  | CPF válido do sócio                           |
+| `name`                    | string  | Sim  | Nome completo (3 a 150)                       |
+| `mother_name`             | string  | Sim  | Nome da mãe (3 a 150)                         |
+| `birthdate`               | string  | Sim  | Data de nascimento (`YYYY-MM-DD`), anterior a hoje |
+| `email`                   | string  | Não  | E-mail (máx. 150)                             |
+| `monthly_income`          | integer | Não  | Renda mensal em centavos (mín. `0`)           |
+| `professional_occupation` | string  | Não  | Profissão (3 a 150)                           |
+
+### Endereço (`main_address`)
+
+| Campo          | Tipo   | Req. | Descrição              |
+|----------------|--------|------|------------------------|
+| `street`       | string | Sim  | Logradouro (3 a 150)   |
+| `number`       | string | Não  | Número (1 a 20)        |
+| `complement`   | string | Não  | Complemento (3 a 150)  |
+| `neighborhood` | string | Sim  | Bairro (3 a 150)       |
+| `city`         | string | Sim  | Cidade (2 a 100)       |
+| `state`        | string | Sim  | Estado (2 a 100)       |
+| `zipcode`      | string | Sim  | CEP (3 a 20)           |
+
+### Conta bancária
+
+O objeto `default_bank_account` é opcional. Você pode enviá-lo depois em [Cadastrar conta bancária](/pages/recebedores/bank-data-create), com os mesmos campos.
+
+| Campo                 | Tipo    | Req. | Descrição                                                         |
+|-----------------------|---------|------|-------------------------------------------------------------------|
+| `bank`                | string  | Sim  | Código do banco (1 a 3 dígitos)                                   |
+| `branch_number`       | string  | Sim  | Agência (1 a 4 dígitos)                                           |
+| `branch_check_digit`  | string  | Não  | Dígito da agência (1 dígito ou `X`)                               |
+| `account_number`      | string  | Sim  | Número da conta (1 a 13 dígitos)                                  |
+| `account_check_digit` | string  | Não  | Dígito da conta (1 ou 2 caracteres, dígitos ou `X`)               |
+| `account_type`        | string  | Sim  | `checking` (corrente) ou `savings` (poupança)                     |
+| `holder_name`         | string  | Sim  | Nome do titular (máx. 150)                                        |
+| `holder_document`     | string  | Sim  | CPF ou CNPJ válido do titular (máx. 20)                           |
+| `type_pix`            | string  | Não  | Tipo da chave PIX: `cpf`, `cnpj`, `phone`, `email` ou `random_key` |
+| `key_pix`             | string  | Não  | Chave PIX (máx. 200). Exige `type_pix` e precisa seguir o formato do tipo |
+| `primary`             | boolean | Não  | Sem efeito no cadastro: a primeira conta é sempre a principal     |
+
+```json Pessoa física com conta bancária
+{
+  "external_reference_code": "parceiro-123",
+  "register_information": {
+    "type": "individual",
+    "document": "12345678909",
+    "email": "maria@example.com",
+    "phone": "11987654321",
+    "name": "Maria da Silva",
+    "mother_name": "Ana da Silva",
+    "birthdate": "1990-05-20",
+    "professional_occupation": "Designer",
+    "monthly_income": 500000,
+    "main_address": {
+      "street": "Rua das Flores",
+      "number": "100",
+      "neighborhood": "Centro",
+      "city": "São Paulo",
+      "state": "SP",
+      "zipcode": "01001000"
+    }
+  },
+  "default_bank_account": {
+    "bank": "001",
+    "branch_number": "1234",
+    "account_number": "123456",
+    "account_check_digit": "7",
+    "account_type": "checking",
+    "holder_name": "Maria da Silva",
+    "holder_document": "12345678909"
+  }
+}
+```
+
+```json Pessoa jurídica sem conta bancária
+{
+  "register_information": {
+    "type": "corporation",
+    "document": "11222333000181",
+    "email": "financeiro@example.com",
+    "phone": "5511987654321",
+    "company_name": "Empresa Exemplo Ltda",
+    "trading_name": "Exemplo",
+    "annual_revenue": 120000000,
+    "main_partner": {
+      "document": "12345678909",
+      "name": "Maria da Silva",
+      "mother_name": "Ana da Silva",
+      "birthdate": "1990-05-20"
+    },
+    "main_address": {
+      "street": "Avenida Paulista",
+      "number": "1000",
+      "neighborhood": "Bela Vista",
+      "city": "São Paulo",
+      "state": "SP",
+      "zipcode": "01310100"
+    }
+  }
+}
+```
+
+## Verificação cadastral
+
+A 4SeletPay compara os dados enviados com a base de CPF/CNPJ:
+
+- Pessoa física: situação do CPF, nome, nome da mãe e data de nascimento.
+- Pessoa jurídica: razão social, CEP e o sócio-administrador (CPF, nome, nome da mãe e data de nascimento).
+
+Se algum dado não confere, a resposta é `400` e `mensagenserro` traz um objeto com um motivo por campo. A conta bancária enviada não é cadastrada.
+
+| Chave          | Motivo                                                       |
+|----------------|--------------------------------------------------------------|
+| `legal`        | O CPF é considerado irregular na base consultada             |
+| `full_name`    | O nome não confere                                           |
+| `mother_name`  | O nome da mãe não confere                                    |
+| `birth_date`   | A data de nascimento não confere                             |
+| `company_name` | A razão social não confere                                   |
+| `zipcode`      | O CEP não confere                                            |
+| `main_partner` | O recebedor não tem sócio-administrador                      |
+| `document`     | O CPF do sócio não pertence a um sócio da empresa            |
+
+```json Recebedor reprovado (HTTP 400)
+{
+  "mensagem": "Recebedor não aprovado na verificação KYC.",
+  "erro": true,
+  "mensagenserro": {
+    "mother_name": "O nome da mãe do recebedor não corresponde ao nome da mãe no perfil KYC."
+  },
+  "id": "00000000-0000-0000-0000-000000000000",
+  "codigoretorno": 400,
+  "data": []
+}
+```
+
+## Resposta
+
+| Campo       | Tipo   | Descrição                                                            |
+|-------------|--------|----------------------------------------------------------------------|
+| `code`      | string | Código do recebedor (`re_...`). Use como `receiver_code` no split    |
+| `bank_code` | string | Código da conta bancária (`rb_...`). Só quando você envia `default_bank_account` |
+| `status`    | string | `processing`. Só quando você envia `default_bank_account`            |
+
+<Tip>
+  Com `default_bank_account`, o processamento dos dados bancários é assíncrono. Aguarde o webhook `receiver.bank_data_ready` ou `receiver.bank_data_failed`. Veja [Webhooks](/pages/recebedores/reference#webhooks).
+</Tip>
+
+## Erros específicos
+
+| Status | Quando acontece                                                                 |
+|--------|---------------------------------------------------------------------------------|
+| `400`  | Os dados não conferem na verificação cadastral                                  |
+| `422`  | Campo inválido (formato `{ message, errors }`)                                  |
+| `503`  | A verificação cadastral está indisponível no momento. Tente de novo em instantes |
+
+<Tip>
+  Envie o header `Idempotency-Key` para reenviar com segurança. A mesma chave com o mesmo corpo devolve a resposta original, por 24 horas. Só respostas de sucesso ficam guardadas.
+</Tip>

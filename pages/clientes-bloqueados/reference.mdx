@@ -1,0 +1,33 @@
+---
+title: "Clientes bloqueados"
+description: "Bloqueie e desbloqueie compradores por e-mail ou CPF."
+icon: "user-slash"
+---
+
+## Visão geral
+
+Um cliente bloqueado não consegue comprar na sua conta: pedidos e assinaturas com o e-mail ou o documento dele são recusados. Pela API v1, você lista, cria e remove bloqueios.
+
+| Método   | Rota                  | O que faz |
+|----------|-----------------------|-----------|
+| `GET`    | `/v1/blocked-clients` | [Lista os bloqueios](/pages/clientes-bloqueados/list) |
+| `POST`   | `/v1/blocked-clients` | [Bloqueia clientes](/pages/clientes-bloqueados/create) |
+| `DELETE` | `/v1/blocked-clients` | [Remove bloqueios](/pages/clientes-bloqueados/delete) |
+
+Todas as rotas usam o token de login da v1 e o header `account`, mesmo a listagem, que escolhe as contas por `accounts[]`. Veja [Conta da requisição](/pages/autenticacao/reference#conta-da-requisição).
+
+## Tipos de bloqueio
+
+| Tipo        | Origem |
+|-------------|--------|
+| Manual      | Criado por você, pela API ou pelo dashboard |
+| Chargeback  | Criado pela 4SeletPay quando o comprador abre um chargeback |
+| Limite de requisições | Criado pela 4SeletPay depois de tentativas repetidas |
+
+<Warning>
+  Bloqueios permanentes e bloqueios por chargeback não podem ser removidos pela API: só pelo dashboard.
+</Warning>
+
+<Info>
+  Na API v2, um comprador bloqueado faz `POST /v2/orders` e `POST /v2/subscriptions` responderem `403` (`customer_blocked`). Veja [Erros](/pages/v2/start/erros).
+</Info>

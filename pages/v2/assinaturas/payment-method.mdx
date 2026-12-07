@@ -8,7 +8,7 @@ openapi: "PUT /v2/subscriptions/{id}/payment-method"
 </Warning>
 
 <Info>
-  Troque entre cartão e PIX, ou substitua o cartão da assinatura. Envie o objeto `payment` no mesmo formato da criação e, se quiser, um novo `statement_descriptor`.
+  Troque entre cartão, PIX e boleto, ou substitua o cartão da assinatura. Envie o objeto `payment` no mesmo formato da criação e, se quiser, um novo `statement_descriptor`.
 </Info>
 
 <Tip>
@@ -18,6 +18,18 @@ openapi: "PUT /v2/subscriptions/{id}/payment-method"
 <Note>
   Só é possível alterar o meio de pagamento de uma assinatura em andamento ou em atraso (`past_due`). Uma assinatura `suspended`, `canceled` ou `completed` retorna `422` (`subscription_not_updatable`). Um `card.token` que não pertence à conta retorna `422` (`card_token_invalid`).
 </Note>
+
+<Note>
+  **Para boleto**, a assinatura precisa ter sido criada pela v2, ser em `BRL` e o cliente precisa ter CPF/CNPJ e endereço completo registrados. Caso contrário, a resposta é `422` com `boleto_subscription_not_v2`, `boleto_currency_not_supported` ou `boleto_payer_incomplete` (`param`: `payment.type`). Em `payment.boleto`, um campo omitido mantém o valor atual da assinatura, e `interest` ou `fine` enviados como `null` removem os juros ou a multa.
+</Note>
+
+<Tip>
+  `payment.boleto.issue_days_before_due` define quantos dias corridos antes do ciclo o boleto de cada renovação é emitido. Sem o campo, a assinatura mantém o valor atual; com `null`, volta ao padrão de 2 dias úteis. Um valor que não cabe no ciclo retorna `422` (`boleto_issue_days_invalid`). Veja [Antecedência da emissão](/pages/v2/assinaturas/reference#antecedência-da-emissão).
+</Tip>
+
+<Warning>
+  Se já houver um boleto emitido para o próximo ciclo e ainda não pago, ele é cancelado antes da troca. Se a adquirente não cancelar, a assinatura não é alterada e a resposta é `502` (`subscription_boleto_not_canceled`). Durante a emissão de uma renovação por boleto, a resposta é `409` (`subscription_billing_in_progress`). Veja [Alterações com boleto já emitido](/pages/v2/assinaturas/reference#alterações-com-boleto-já-emitido).
+</Warning>
 
 <Warning>
   A alteração não paga faturas já recusadas. Para quitar uma fatura em aberto, use [Pagar fatura](/pages/v2/faturas/pay).

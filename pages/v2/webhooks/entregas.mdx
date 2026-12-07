@@ -24,7 +24,7 @@ O reenvio usa **o mesmo corpo e o mesmo `id`** da primeira entrega. O `id` é da
 
 ## Listar entregas
 
-`GET /v1/webhook-events` lista as entregas da conta, da mais antiga para a mais nova. Usa o login da v1 e o header `account`.
+[`GET /v1/webhook-events`](/pages/webhook-events/list) lista as entregas da conta, da mais antiga para a mais nova. Usa o login da v1 e o header `account`.
 
 | Parâmetro | Descrição |
 |---|---|
@@ -38,7 +38,7 @@ Cada item traz `code` (o `id` da entrega, `hook_...`), `event`, `url`, `order_co
 
 ## Reenviar uma entrega
 
-`POST /v1/webhook-events/{code}/resend` envia a entrega de novo, com o mesmo corpo.
+[`POST /v1/webhook-events/{code}/resend`](/pages/webhook-events/resend) envia a entrega de novo, com o mesmo corpo.
 
 - `200`: o seu endpoint confirmou o recebimento.
 - `400`: o reenvio foi feito, mas o endpoint não respondeu `2xx`.

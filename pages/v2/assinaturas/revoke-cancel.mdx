@@ -1,0 +1,32 @@
+---
+title: "Desfazer cancelamento agendado"
+openapi: "DELETE /v2/subscriptions/{id}/cancel"
+---
+
+Desfaz um cancelamento agendado com `at_period_end: true` em [Cancelar assinatura](/pages/v2/assinaturas/cancel). A assinatura volta a ser cobrada normalmente.
+
+<Info>
+  Só é aceito enquanto a assinatura está em andamento e a data do cancelamento ainda não chegou. Caso contrário, a resposta é `422` (`subscription_cancel_not_scheduled`).
+</Info>
+
+<Note>
+  A resposta traz a assinatura com `cancellation_details: null`. Chega o webhook [`subscription.updated`](/pages/v2/webhooks/events/subscription).
+</Note>
+
+<Warning>
+  Um cancelamento já concluído não pode ser desfeito.
+</Warning>
+
+```json Resposta (HTTP 422)
+{
+  "error": {
+    "type": "invalid_request_error",
+    "code": "subscription_cancel_not_scheduled",
+    "message": "Esta assinatura não tem um cancelamento agendado que ainda possa ser desfeito: ela não está ativa ou a data do cancelamento já chegou."
+  }
+}
+```
+
+<Tip>
+  Envie o header `Idempotency-Key` para reenviar com segurança. Veja [Idempotência e limites](/pages/v2/start/idempotencia-e-limites).
+</Tip>

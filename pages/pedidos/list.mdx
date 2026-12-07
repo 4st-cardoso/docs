@@ -1,0 +1,39 @@
+---
+title: "Listar Pedidos"
+openapi: "GET /v1/orders"
+---
+
+Lista os pedidos da conta, do atualizado há mais tempo para o mais recente. Use para sincronizar o seu sistema: guarde o `updated_at` do último item e consulte de novo com `updated_since`.
+
+<Note>
+  Requer o token de login e o header `account` com o código da conta. A resposta usa o formato padrão do paginador Laravel (`data`, `current_page`, `per_page`, `total`, `last_page` e links), diferente do envelope das demais rotas da v1.
+</Note>
+
+| Parâmetro       | Tipo    | Descrição |
+|-----------------|---------|-----------|
+| `updated_since` | date    | Só pedidos atualizados a partir desta data |
+| `updated_until` | date    | Só pedidos atualizados até esta data |
+| `per_page`      | integer | Itens por página. Padrão `10`, máximo `200` |
+| `page`          | integer | Página. Padrão `1` |
+
+Cada item de `data` traz:
+
+| Campo                  | Descrição |
+|------------------------|-----------|
+| `code`                 | Código do pedido |
+| `status`               | Status do pedido (por exemplo, `Paid`, `Pending`, `Fail`) |
+| `value`                | Valor do pedido, em **reais** |
+| `canceled_amount`      | Total já estornado das cobranças do pedido, em **centavos** |
+| `original_currency`    | Moeda em que o pedido foi criado |
+| `original_amount`      | Valor na moeda original |
+| `acquisition_order_id` | Identificador do pedido na adquirente |
+| `created_at`           | Data de criação |
+| `updated_at`           | Data da última atualização |
+
+<Info>
+  A lista inclui os pedidos avulsos e as faturas de assinatura da conta, criados pela v1 ou pela v2. Para os detalhes de um pedido da v2, use [`GET /v2/orders/{id}`](/pages/v2/pedidos/get).
+</Info>
+
+<Warning>
+  Um parâmetro inválido (por exemplo, uma data que não pode ser lida) retorna `422`.
+</Warning>

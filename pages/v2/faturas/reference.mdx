@@ -28,9 +28,9 @@ Para listar as faturas de uma assinatura, use [`GET /v2/subscriptions/{id}/invoi
 | Status               | Significado                                                                    |
 |----------------------|--------------------------------------------------------------------------------|
 | `processing`         | A cobrança está em andamento                                                   |
-| `requires_action`    | O comprador precisa agir: pagar o QR Code PIX ou informar o código de verificação |
+| `requires_action`    | O comprador precisa agir: pagar o QR Code PIX ou o boleto, ou informar o código de verificação |
 | `paid`               | A fatura foi paga                                                              |
-| `failed`             | A cobrança foi recusada. O motivo está em `failure_reason`                     |
+| `failed`             | A cobrança foi recusada ou o boleto expirou. O motivo está em `failure_reason` |
 | `canceled`           | A fatura foi cancelada                                                         |
 | `refunded`           | A fatura foi estornada                                                         |
 | `partially_refunded` | Legado: aparece apenas em faturas antigas. Um estorno parcial mantém a fatura em `paid` |
@@ -54,6 +54,7 @@ Para listar as faturas de uma assinatura, use [`GET /v2/subscriptions/{id}/invoi
 | `object`         | string  | Sempre `invoice`                                                                   |
 | `subscription`   | string  | `id` da assinatura (`sub_...`)                                                     |
 | `subscription_external_reference` | string \| null | Referência externa da assinatura, enviada na criação, ou `null` |
+| `subscription_installment_plan` | boolean | `true` quando a assinatura é uma [venda parcelada](/pages/v2/assinaturas/reference#venda-parcelada) |
 | `number`         | integer | Número sequencial da fatura na assinatura. A primeira é `1`                        |
 | `status`         | string  | Veja [Status da fatura](#status-da-fatura)                                         |
 | `amount`            | integer | Valor cobrado, em centavos de real, **com** descontos e acréscimos aplicados    |
@@ -111,6 +112,26 @@ Quando a cobrança é PIX e ainda não foi paga:
     "qr_code": "00020126360014br.gov.bcb.pix...",
     "qr_code_url": "https://...",
     "expires_at": "2026-09-15 10:00:00"
+  }
+}
+```
+
+Quando a cobrança é boleto e ainda não foi paga, o `next_action` traz o boleto, com os campos de [O objeto `boleto`](/pages/v2/pedidos/reference#o-objeto-boleto):
+
+```json
+{
+  "type": "boleto_display_details",
+  "boleto": {
+    "line": "00190.00009 01234.567890 12345.678901 1 00000000009900",
+    "barcode": "00191000000000099000000001234567890123456789",
+    "barcode_url": "https://...",
+    "url": "https://...",
+    "due_date": "2026-12-15",
+    "payable_after_due_days": 5,
+    "interest": null,
+    "fine": { "percentage": 2, "starts_after_days": 1 },
+    "amount_paid": null,
+    "surcharge_amount": null
   }
 }
 ```
@@ -183,7 +204,7 @@ Quando a cobrança é PIX e ainda não foi paga:
 
 ## Pagar uma fatura em aberto
 
-Quando uma fatura é recusada, a assinatura fica `past_due` e recebe novas tentativas automáticas. Você também pode cobrar a fatura na hora, com outro cartão ou PIX:
+Quando uma fatura é recusada, a assinatura fica `past_due` e recebe novas tentativas automáticas. Uma fatura de assinatura `suspended` também continua pagável; em `keep_billing`, toda fatura vencida pode ser paga. Veja [Falha de pagamento](/pages/v2/assinaturas/reference#falha-de-pagamento). Você também pode cobrar a fatura na hora, com outro cartão, PIX ou um novo boleto:
 
 ```json Request — POST /v2/invoices/ord_7Hk2Pq9Xm4Ln8Rt3/pay
 {
@@ -200,7 +221,22 @@ Quando uma fatura é recusada, a assinatura fica `past_due` e recebe novas tenta
 }
 ```
 
-A resposta é `200` com a fatura atualizada (em geral `processing` para cartão ou `requires_action` para PIX), ou `402` quando a nova cobrança é recusada.
+A resposta é `200` com a fatura atualizada (em geral `processing` para cartão ou `requires_action` para PIX e boleto), ou `402` quando a nova cobrança é recusada. Enquanto a assinatura está sendo cobrada ou uma tentativa de cartão da fatura ainda está em andamento, a resposta é `409` (`invoice_operation_in_progress`): PIX e boleto pendentes não bloqueiam, porque são substituídos. Veja os detalhes em [Pagar fatura](/pages/v2/faturas/pay).
+
+### Pagar com boleto
+
+```json Request — POST /v2/invoices/ord_7Hk2Pq9Xm4Ln8Rt3/pay
+{
+  "payment": {
+    "type": "boleto",
+    "boleto": { "due_days": 2 }
+  }
+}
+```
+
+- O novo boleto vence em hoje + `due_days`. Um campo omitido em `payment.boleto` usa o valor da assinatura.
+- Um boleto ainda pendente da fatura é cancelado antes de emitir o novo. Se a adquirente não cancelar, nenhuma cobrança nova é criada e a resposta é `502` (`invoice_boleto_not_canceled`).
+- A assinatura precisa ter sido criada pela v2, ser em `BRL`, e o cliente precisa ter CPF/CNPJ e endereço completo registrados. Caso contrário, a resposta é `422` com `boleto_subscription_not_v2`, `boleto_currency_not_supported` ou `boleto_payer_incomplete`.
 
 <Note>
   Só é possível pagar uma fatura pendente ou recusada de uma assinatura `active`, `past_due` ou `suspended`. Nos demais casos, a resposta é `422` (`invoice_not_payable`).
@@ -253,6 +289,14 @@ Veja [Eventos de fatura](/pages/v2/webhooks/events/invoice).
 | `422`  | `invoice_not_payable`            | A fatura não pode ser paga no status atual                        |
 | `422`  | `card_token_invalid`             | O `card.token` não pertence à conta                               |
 | `422`  | `acquirer_feature_not_supported` | A conta não tem adquirente para o meio de pagamento escolhido     |
+| `422`  | `boleto_late_fee_outside_window` | Juros ou multa do boleto começam depois do prazo de pagamento     |
+| `422`  | `boleto_payer_incomplete`        | Boleto: o cliente da assinatura não tem CPF/CNPJ ou endereço completo |
+| `422`  | `boleto_currency_not_supported`  | Boleto: a assinatura não é em BRL                                 |
+| `422`  | `boleto_subscription_not_v2`     | Boleto: a assinatura foi criada pela API v1                       |
+| `422`  | `boleto_acquirer_unavailable`    | Boleto: nenhuma adquirente habilitada na conta emite boleto       |
+| `409`  | `invoice_already_paid`           | A fatura já foi paga                                              |
+| `409`  | `invoice_operation_in_progress`  | A assinatura está sendo cobrada naquele instante, ou há uma tentativa de cartão da fatura ainda em andamento. Veja [Pagar fatura](/pages/v2/faturas/pay) |
+| `502`  | `invoice_boleto_not_canceled`    | A adquirente não cancelou o boleto pendente da fatura. Nenhuma cobrança nova foi criada |
 | `422`  | `parameter_missing`              | O `code` não foi enviado na confirmação                           |
 | `422`  | `confirmation_code_invalid`      | O código de verificação é inválido ou expirou                     |
 | `422`  | `order_not_confirmable`          | A fatura não está aguardando código de verificação                |

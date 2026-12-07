@@ -23,7 +23,7 @@ A v2 não é uma cópia da v1 com outro prefixo. Autenticação, formato de resp
 | Cartão salvo             | `payment.card.card_token`                                     | `card.token` (o `id` do [cartão](/pages/v2/cartoes/reference))   |
 | Split                    | Configuração de split da v1                                   | Lista `split` por pagamento, com `receiver_code` e `amount` em centavos |
 | Pular análise de fraude  | `skip_fraud_analysis` e `is_upsell`                           | `fraud_analysis: { "skip": true, "reason": "..." }`              |
-| Intervalo da assinatura  | `interval` em dias                                            | `interval` (`day` ou `week`) + `interval_count`                  |
+| Intervalo da assinatura  | `interval` em dias                                            | `interval` (`day`, `week`, `month` ou `year`) + `interval_count` |
 | Webhooks                 | Payload da v1                                                 | Envelope com `webhook_version: "v2"` e o objeto da API em `data` |
 
 ---

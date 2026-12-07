@@ -9,6 +9,133 @@ Este changelog é atualizado continuamente com melhorias, novas funcionalidades 
 
 ## Atualizações Recentes
 
+<Update label="30 de Nov, 2026">
+## API v2: falha de pagamento, motivo do cancelamento e emissão antecipada do boleto
+
+**Novo campo `payment_failure_behavior`** em `POST /v2/subscriptions`. Ele define o que acontece quando as tentativas de cobrança de uma fatura se esgotam, para cartão, PIX e boleto:
+
+| Valor | Resultado |
+|-------|-----------|
+| `cancel` (padrão) | A assinatura é cancelada |
+| `suspend` | A assinatura fica `suspended` e a cobrança para até a fatura ser paga. Depois, volta a `active` e o cronograma continua |
+| `keep_billing` | A assinatura fica `suspended`, mas as próximas faturas continuam saindo nas datas. Exige `max_invoices` (`422` `payment_failure_behavior_requires_max_invoices`) |
+
+O campo não pode ser alterado depois da criação e sempre vem resolvido na resposta e nos webhooks.
+
+<Warning>
+  **Mudança de padrão.** Antes, uma assinatura com `max_invoices` era suspensa ao esgotar as tentativas (exceto no boleto). Agora o padrão das novas assinaturas da v2 é `cancel`. Para manter a suspensão, envie `payment_failure_behavior: "suspend"`. Assinaturas já criadas e toda a API v1 continuam com a regra antiga.
+</Warning>
+
+**Novo objeto `cancellation_details`** na assinatura v2 e em todos os eventos `subscription.*`: `{ "reason", "source" }` de um cancelamento concluído ou agendado, ou `null`. `reason`: `requested`, `payment_failed`, `fraud_denied` ou `items_canceled`. `source`: `api`, `panel` ou `system`. Cancelamentos concluídos antes desta versão vêm `null`.
+
+**Novo campo `payment.boleto.issue_days_before_due`** em `POST /v2/subscriptions` e `PUT /v2/subscriptions/{id}/payment-method`: emite o boleto de cada renovação de 1 a 30 dias corridos antes da data do ciclo, que continua sendo o vencimento. Somado a `payable_after_due_days`, precisa ser menor que o ciclo (`422` `boleto_issue_days_invalid`). Sem o campo, o boleto continua saindo 2 dias úteis antes.
+
+**Novo `409` em `POST /v2/invoices/{id}/pay`.** A resposta é `409` `invoice_operation_in_progress` quando a assinatura está sendo cobrada naquele instante, ou quando há uma tentativa de cartão da fatura ainda em andamento, criada nas últimas 24 horas. Com código de verificação, a trava dura enquanto o código vale (15 minutos); uma tentativa que ainda não chegou à adquirente trava só nos primeiros 10 minutos. PIX e boleto pendentes não travam: são substituídos. O `POST /v1/invoices/{invoice_code}/pay-overdue` também passa a responder `409` quando a assinatura está sendo cobrada.
+
+**Estorno de fatura paga.** O estorno total ou o chargeback de uma fatura já paga não muda mais o status da assinatura. Antes, uma fatura paga na última tentativa podia suspender ou cancelar a assinatura ao ser estornada. Vale para a v1 e a v2.
+
+**Conta nas requisições da v1.** Nas rotas da v1 que agem sobre uma conta:
+
+- Se a requisição informar a conta em mais de um lugar (header `account`, header `Account-Code` ou código da conta na URL), todos precisam indicar a mesma conta. Se divergirem, a resposta é `422`.
+- O usuário do token precisa ter vínculo com essa conta. Sem vínculo, a resposta é `422`. Isso passa a valer também nas rotas de [recebedores](/pages/recebedores/reference) (`/v1/recipients`).
+- Sem nenhuma conta informada, a resposta é `422`.
+
+Veja [Falha de pagamento](/pages/v2/assinaturas/reference#falha-de-pagamento), [Motivo do cancelamento](/pages/v2/assinaturas/reference#motivo-do-cancelamento) e [Conta da requisição](/pages/autenticacao/reference#conta-da-requisição).
+</Update>
+
+<Update label="30 de Nov, 2026">
+## Documentação: recursos de assinatura que já estavam na API v2
+
+A API não mudou nesta atualização. Estes recursos já estavam disponíveis e agora estão documentados.
+
+**Novas páginas:**
+
+| Rota | O que faz |
+|------|-----------|
+| [`DELETE /v2/subscriptions/{id}/cancel`](/pages/v2/assinaturas/revoke-cancel) | Desfaz o cancelamento agendado |
+| [`POST /v2/subscriptions/{id}/items`](/pages/v2/assinaturas/add-item) | Adiciona um item |
+| [`DELETE /v2/subscriptions/{id}/items/{code}`](/pages/v2/assinaturas/cancel-item) | Cancela um item. O último cancela a assinatura |
+| [`GET /v2/subscriptions/{id}/upcoming-invoice`](/pages/v2/assinaturas/upcoming-invoice) | Mostra a prévia da próxima fatura |
+| [`POST /v2/subscriptions/{id}/discounts`](/pages/v2/assinaturas/add-discount) e [`DELETE .../discounts/{code}`](/pages/v2/assinaturas/remove-discount) | Adiciona e remove descontos |
+| [`POST /v2/subscriptions/{id}/increments`](/pages/v2/assinaturas/add-increment) e [`DELETE .../increments/{code}`](/pages/v2/assinaturas/remove-increment) | Adiciona e remove acréscimos |
+
+**Também documentados:**
+
+- `interval` `month` e `year`, com cobrança no mesmo dia do mês ([Intervalo de cobrança](/pages/v2/assinaturas/reference#intervalo-de-cobrança)).
+- Itens com ciclo próprio (`items[].interval`, `interval_count` e `cycles`) e ajustes por item ou por número de faturas (`item_code` e `cycles` em `discounts` e `increments`).
+- Cancelamento no fim do período (`at_period_end`) e `cancel_pending_charges` em [Cancelar assinatura](/pages/v2/assinaturas/cancel).
+- O evento `subscription.updated` (só v2), enviado quando você altera a assinatura pela API.
+- [Venda parcelada](/pages/v2/assinaturas/reference#venda-parcelada) (`installment_plan`), disponível desde 9 de novembro: uma venda em `max_invoices` cobranças, com uma parcela por fatura no cartão.
+</Update>
+
+<Update label="30 de Nov, 2026">
+## Documentação: rotas da API v1 que já existiam
+
+A API não mudou nesta atualização. Estas rotas já estavam disponíveis e agora têm páginas próprias.
+
+| Rota | O que faz |
+|------|-----------|
+| [`/v1/recipients`](/pages/recebedores/reference) | Cadastra recebedores do split, as contas bancárias deles e gera o link de verificação (KYC) |
+| [`GET /v1/orders`](/pages/pedidos/list) | Lista os pedidos da conta, para sincronização |
+| [`GET`, `POST` e `DELETE /v1/blocked-clients`](/pages/clientes-bloqueados/reference) | Lista, cria e remove bloqueios de compradores |
+| [`GET /v1/fraud/risk-analyses`](/pages/analise-de-fraude/list) e [`/{code}`](/pages/analise-de-fraude/get) | Lista e consulta análises de risco |
+| [`GET /v1/webhook-events`](/pages/webhook-events/list) e [`POST .../{code}/resend`](/pages/webhook-events/resend) | Lista e reenvia entregas de webhook |
+| [`GET /v1/currencies/{code}`](/pages/moedas/get) | Consulta a cotação de uma moeda em real |
+| [`GET /v1/utils/time-zones`](/pages/utilitarios/time-zones) | Lista os fusos horários aceitos |
+
+**Correção.** A tabela de status de pedido da v1 listava `Approved`, `Declined` e `Refunded`, que a API não usa. Ela agora traz os valores reais, como `Paid`, `Fail` e `Reversed`. Veja [Pedidos](/pages/pedidos/reference).
+</Update>
+
+<Update label="26 de Nov, 2026">
+## API v2: evento `order.canceled` e cancelamento mais seguro
+
+**Novo evento `order.canceled`** (só no formato v2). É enviado uma única vez quando você cancela um pedido, por `POST /v2/orders/{id}/cancel` ou pelo dashboard. Selecione o evento no endpoint de webhook para recebê-lo. Pedidos encerrados pela 4SeletPay (PIX expirado, autorização não capturada, boleto expirado) continuam gerando `order.failed`.
+
+**`charge.canceled` para cada pagamento pendente cancelado.** Ao cancelar, compensar ou encerrar um pedido abandonado, cada PIX ou boleto pendente cancelado gera `charge.canceled`. A autorização de cartão desfeita não gera o evento.
+
+**Novo erro `409 order_paid_during_cancellation`.** O cancelamento agora libera primeiro os pagamentos pendentes. Se um deles for pago no meio do cancelamento, o pedido não é cancelado, nenhuma autorização de cartão é desfeita e a resposta é `409`. Consulte o pedido antes de tentar de novo.
+
+**`transaction.acquirer_message` nos eventos `charge.*`.** Em PIX e boleto criados ou pendentes, o campo passa a trazer `PIX gerado` ou `Boleto gerado`, em vez de `Opção não encontrada`. Depois de um cancelamento, ele traz a linha do histórico, por exemplo `Cancelada pela API: Pendente -> Cancelada`. O campo é texto livre para exibição, no idioma da plataforma: não o use para tomar decisões.
+
+Veja [Cancelar pedido](/pages/v2/pedidos/cancel) e [Eventos de pedido](/pages/v2/webhooks/events/order).
+</Update>
+
+<Update label="26 de Nov, 2026">
+## API v2: boleto em pedidos, assinaturas e faturas
+
+A API v2 aceita **boleto** como meio de pagamento. A API v1 não aceita boleto.
+
+**Onde usar:**
+
+| Rota | Campo |
+|------|-------|
+| `POST /v2/orders` | `payments[].type: "boleto"` e `payments[].boleto` |
+| `POST /v2/subscriptions` | `payment.type: "boleto"` e `payment.boleto` |
+| `PUT /v2/subscriptions/{id}/payment-method` | `payment.type: "boleto"` e `payment.boleto` |
+| `POST /v2/invoices/{id}/pay` | `payment.type: "boleto"` e `payment.boleto` |
+
+**Condições do boleto** (todas opcionais): `due_days` (1 a 30, padrão 3), `instructions` (até 256 caracteres), `payable_after_due_days` (1 a 30, padrão 5), `interest` (juros ao mês, até 1%) e `fine` (multa, até 2%). Juros e multa precisam começar dentro do prazo de pagamento.
+
+**Requisitos:** só em `BRL`, CPF ou CNPJ válido e endereço completo do pagador. No pedido, o boleto precisa ser o único pagamento.
+
+**Resposta:** o pedido ou a fatura fica em `requires_action`, com `next_action.type: "boleto_display_details"`. O objeto `boleto` traz a linha digitável, o código de barras, o PDF, o vencimento, as condições e, depois do pagamento, `amount_paid` e `surcharge_amount`.
+
+**Ciclo de vida:**
+
+- Boleto expirado: pagamento `expired`, pedido `failed` com `failure_reason.code: "boleto_expired"`, webhooks `charge.expired` e `order.failed`.
+- Boleto pago a menos: novo evento **`charge.underpaid`** (só no formato v2), seguido de `charge.failed` e `order.failed`.
+- Boleto pago a mais: a cobrança fica paga, com o acréscimo em `surcharge_amount`.
+- Cobranças de boleto não podem ser estornadas: `422` `boleto_refund_not_supported`.
+
+**Assinaturas com boleto:** o boleto de cada renovação é emitido 2 dias úteis antes do ciclo e vence no dia do ciclo. Ao esgotar as tentativas, a assinatura com boleto é cancelada, e não suspensa. Em assinaturas criadas a partir de 30 de novembro, isso depende de `payment_failure_behavior`.
+
+**Novos códigos de erro:** `boleto_late_fee_outside_window`, `boleto_acquirer_unavailable`, `boleto_payer_incomplete`, `boleto_currency_not_supported`, `boleto_subscription_not_v2`, `boleto_refund_not_supported`, `subscription_billing_in_progress` (`409`), `subscription_boleto_not_canceled` e `invoice_boleto_not_canceled` (`502`).
+
+**Novo status `expired`** em pagamentos (`payments[].status`) e em cobranças (`GET /v2/charges/{id}`), para PIX e boleto expirados sem pagamento. Antes, a cobrança de um PIX expirado aparecia como `failed`. Se a sua integração trata o PIX expirado pelo status `failed`, inclua `expired`.
+
+Veja [Boleto](/pages/v2/pedidos/reference#boleto) e [Assinatura com boleto](/pages/v2/assinaturas/reference#assinatura-com-boleto).
+</Update>
+
 <Update label="8 de Out, 2026">
 ## Documentação: v2 como padrão, guia de integração e recursos em breve
 

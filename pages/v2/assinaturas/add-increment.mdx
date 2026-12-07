@@ -1,0 +1,44 @@
+---
+title: "Adicionar acréscimo"
+openapi: "POST /v2/subscriptions/{id}/increments"
+---
+
+Adiciona um acréscimo a uma assinatura existente. Ele vale a partir da **próxima fatura**: uma fatura já criada não muda.
+
+| Campo       | Tipo    | Req. | Descrição |
+|-------------|---------|------|-----------|
+| `type`      | string  | Sim  | `fixed` (valor em centavos) ou `percentage` |
+| `value`     | number  | Sim  | Maior que zero. Em `fixed`, inteiro em centavos. Em `percentage`, não há máximo |
+| `cycles`    | integer | Não  | Em quantas faturas o acréscimo vale (mín. `1`). Sem ele, vale enquanto a assinatura durar |
+| `item_code` | string  | Não  | Aplica o acréscimo só sobre o valor desse item ativo. Sem ele, vale sobre o total da fatura |
+
+```json Acréscimo de 20% nas próximas 3 faturas
+{
+  "type": "percentage",
+  "value": 20,
+  "cycles": 3
+}
+```
+
+<Note>
+  A resposta traz a assinatura atualizada. O novo acréscimo aparece em `increments`, com um `id` (`adj_...`) para removê-lo depois e `cycles_applied`, que conta as faturas em que ele já foi aplicado. Chega o webhook [`subscription.updated`](/pages/v2/webhooks/events/subscription).
+</Note>
+
+<Info>
+  Não existe `invoice_number` nesta rota: para mirar uma fatura específica, use `invoice_number` na [criação da assinatura](/pages/v2/assinaturas/reference#descontos-e-acréscimos).
+</Info>
+
+## Erros específicos
+
+| Status | `code`                                  | Quando acontece |
+|--------|-----------------------------------------|-----------------|
+| `404`  | `resource_missing`                      | A assinatura não existe ou é de outra conta |
+| `422`  | `validation_error`                      | Campo inválido (veja `param`) |
+| `422`  | `adjustment_item_not_found`             | O `item_code` não é de um item ativo da assinatura (`param`: `item_code`) |
+| `422`  | `subscription_not_adjustable`           | A assinatura não está em andamento, em atraso ou suspensa |
+| `422`  | `subscription_not_migrated`             | A assinatura ainda não aceita esta operação pela API |
+| `422`  | `split_not_combinable_with_adjustments` | A assinatura tem split em valor fixo, que não aceita descontos nem acréscimos (`param`: `split`) |
+
+<Tip>
+  Envie o header `Idempotency-Key` para reenviar com segurança. Veja [Idempotência e limites](/pages/v2/start/idempotencia-e-limites).
+</Tip>

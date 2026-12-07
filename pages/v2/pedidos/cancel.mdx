@@ -4,7 +4,7 @@ openapi: "POST /v2/orders/{id}/cancel"
 ---
 
 <Info>
-  Só é aceito quando o pedido está em `requires_capture` ou aguardando o pagamento do PIX. Em outro status, a resposta é `422` (`order_not_cancelable`).
+  Só é aceito quando o pedido está em `requires_capture` ou aguardando o pagamento do PIX ou do boleto. Em outro status, a resposta é `422` (`order_not_cancelable`).
 </Info>
 
 <Warning>
@@ -13,14 +13,23 @@ openapi: "POST /v2/orders/{id}/cancel"
   | `next_action.type` | O pedido está aguardando | `/cancel` |
   |---|---|---|
   | `pix_display_qr_code` | O pagamento do PIX | Aceito |
+  | `boleto_display_details` | O pagamento do boleto | Aceito |
   | `otp_confirmation` | O código de confirmação do antifraude | Recusado com `422` (`order_not_cancelable`) |
 
   Um pedido aguardando o código ainda não chegou à adquirente, então não há pagamento a liberar. Se o comprador não confirmar o código, nenhum valor é cobrado.
 </Warning>
 
 <Note>
-  O cancelamento libera **todos** os pagamentos do pedido: desfaz as autorizações de cartão, estorna os pagamentos já capturados e cancela o PIX pendente, que deixa de poder ser pago. O pedido fica com `status: "canceled"`.
+  O cancelamento libera **todos** os pagamentos do pedido: desfaz as autorizações de cartão, estorna os pagamentos já capturados e cancela o PIX ou o boleto pendente, que deixa de poder ser pago. O pedido fica com `status: "canceled"`.
 </Note>
+
+<Info>
+  Um pedido cancelado dispara o webhook [`order.canceled`](/pages/v2/webhooks/events/order), uma única vez, e um `charge.canceled` para cada pagamento pendente (PIX ou boleto) que foi cancelado. A autorização de cartão desfeita não gera `charge.canceled`.
+</Info>
+
+<Warning>
+  Os pagamentos pendentes são cancelados primeiro. Se um deles for pago enquanto o pedido é cancelado, o cancelamento para, nenhuma autorização de cartão é desfeita e a resposta é `409` (`order_paid_during_cancellation`). O pedido **não** foi cancelado: ele segue o fluxo normal e o pagamento chega pelos webhooks. Consulte o pedido antes de tentar de novo.
+</Warning>
 
 <Warning>
   Se a resposta for `502` (`order_cancel_incomplete`), nem todos os pagamentos foram liberados na adquirente. O pedido **não** foi cancelado e continua aberto. Repita o cancelamento.
@@ -50,6 +59,16 @@ openapi: "POST /v2/orders/{id}/cancel"
     "type": "api_error",
     "code": "order_cancel_incomplete",
     "message": "A adquirente não liberou todos os pagamentos deste pedido, então ele não foi cancelado. Tente novamente em instantes."
+  }
+}
+```
+
+```json Resposta (HTTP 409, pagamento confirmado durante o cancelamento)
+{
+  "error": {
+    "type": "invalid_request_error",
+    "code": "order_paid_during_cancellation",
+    "message": "Um pagamento deste pedido foi confirmado durante o cancelamento, então o pedido não foi cancelado."
   }
 }
 ```

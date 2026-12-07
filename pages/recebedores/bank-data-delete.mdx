@@ -1,0 +1,35 @@
+---
+title: "Remover conta bancária"
+openapi: "DELETE /v1/recipients/{receiverCode}/bank-data/{bankCode}"
+---
+
+<Note>
+  Requer o token de login no header `Authorization` e o header `account` com o código da conta. A conta é identificada pelo `bankCode` (`rb_...`) e precisa ser do recebedor do `receiverCode`.
+</Note>
+
+Remove uma conta bancária do recebedor. A conta removida deixa de aparecer na [listagem](/pages/recebedores/bank-data-list). A resposta traz o `code` da conta removida em `data.code`.
+
+<Warning>
+  Você não pode remover a conta principal nem a única conta do recebedor. Para remover a principal, [promova outra conta](/pages/recebedores/bank-data-update) antes.
+</Warning>
+
+## Erros específicos
+
+| Status | Quando acontece                                              |
+|--------|--------------------------------------------------------------|
+| `404`  | O recebedor ou a conta não existe, ou é de outra conta       |
+| `409`  | A conta é a única do recebedor                               |
+| `409`  | A conta é a principal                                        |
+
+```json Conta principal (HTTP 409)
+{
+  "mensagem": "Bank cannot be removed.",
+  "erro": true,
+  "mensagenserro": [
+    "The primary bank account cannot be deleted. Promote another bank to primary first."
+  ],
+  "id": "00000000-0000-0000-0000-000000000000",
+  "codigoretorno": 409,
+  "data": []
+}
+```

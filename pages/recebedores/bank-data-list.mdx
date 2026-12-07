@@ -1,0 +1,40 @@
+---
+title: "Listar contas bancárias"
+openapi: "GET /v1/recipients/{receiverCode}/bank-data"
+---
+
+<Note>
+  Requer o token de login no header `Authorization` e o header `account` com o código da conta. O recebedor é identificado pelo `receiverCode` na URL.
+</Note>
+
+Retorna as contas bancárias do recebedor no campo `data.banks`. A conta principal vem primeiro, e as demais seguem da mais antiga para a mais recente. Contas removidas não aparecem.
+
+## Objeto da conta bancária
+
+| Campo                 | Tipo    | Descrição                                               |
+|-----------------------|---------|---------------------------------------------------------|
+| `code`                | string  | Código da conta (`rb_...`)                              |
+| `primary`             | boolean | `true` para a conta principal                           |
+| `status`              | boolean | `true` para conta ativa, `false` para inativa           |
+| `holder_name`         | string  | Nome do titular                                         |
+| `holder_document`     | string  | CPF ou CNPJ do titular                                  |
+| `account_type`        | string  | `checking` ou `savings`                                 |
+| `bank`                | string  | Código do banco                                         |
+| `branch_number`       | string  | Agência                                                 |
+| `branch_check_digit`  | string  | Dígito da agência, ou `null`                            |
+| `account_number`      | string  | Número da conta                                         |
+| `account_check_digit` | string  | Dígito da conta, ou `null`                              |
+| `type_pix`            | string  | Tipo da chave PIX, ou `null`                            |
+| `key_pix`             | string  | Chave PIX, ou `null`                                    |
+| `created_at`          | string  | Data de criação (ISO 8601)                              |
+| `updated_at`          | string  | Data da última atualização (ISO 8601)                   |
+
+<Info>
+  A listagem não informa o resultado do processamento nas adquirentes. Acompanhe-o pelos webhooks `receiver.bank_data_ready` e `receiver.bank_data_failed`.
+</Info>
+
+## Erros específicos
+
+| Status | Quando acontece                                 |
+|--------|-------------------------------------------------|
+| `404`  | O recebedor não existe ou é de outra conta      |

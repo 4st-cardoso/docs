@@ -66,6 +66,7 @@ Use as rotas de cobrança para saber quanto foi pago e estornado, e para estorna
 | `amount_refundable`           | integer | Quanto ainda pode ser estornado, em centavos de real. `0` se a cobrança não estiver paga |
 | `payment_method_details.type` | string  | `card`, `pix` ou `boleto`                                          |
 | `payment_method_details.card` | object  | Cartão vinculado: `brand`, `first_six`, `last_four`, `holder_name`, `exp_month`, `exp_year`. Só aparece quando há cartão vinculado |
+| `payment_method_details.boleto` | object | Só para boleto: linha digitável, código de barras, PDF, vencimento, juros, multa e valor pago. Veja [O objeto `boleto`](/pages/v2/pedidos/reference#o-objeto-boleto) |
 | `payment_intent`              | string  | `id` do pagamento correspondente no pedido ou na fatura            |
 
 <Note>
@@ -84,7 +85,8 @@ Use as rotas de cobrança para saber quanto foi pago e estornado, e para estorna
 | `partially_refunded` | Estornada parcialmente                                      |
 | `refunded`           | Estornada totalmente                                        |
 | `chargeback`         | Contestada pelo portador do cartão                          |
-| `failed`             | Recusada, cancelada, desfeita ou expirada                   |
+| `failed`             | Recusada, cancelada ou desfeita. Inclui o boleto pago a menos |
+| `expired`            | PIX ou boleto expirado sem pagamento                        |
 
 <Note>
   O status da cobrança é mais resumido que o status do pagamento dentro do pedido. Para saber se um pagamento está aguardando captura ou uma ação do cliente, consulte o [pedido](/pages/v2/pedidos/reference#pagamentos).
@@ -113,6 +115,7 @@ Envie `POST /v2/charges/{id}/refund` para devolver o valor ao cliente.
 - O valor não pode passar de `amount_refundable`.
 - Só um estorno por vez: enquanto um estorno estiver em `refund_processing`, outro pedido de estorno é recusado.
 - A disponibilidade do estorno depende da **adquirente que processou a cobrança**, não da configuração da conta. Quando ela não suporta a operação, a resposta é `422` com `refund_not_supported`.
+- Cobranças de **boleto** não podem ser estornadas pela API: a resposta é `422` com `boleto_refund_not_supported`, e o `amount_refundable` de um boleto é sempre `0`.
 
 ### O estorno é assíncrono
 
@@ -164,6 +167,7 @@ Depois de um estorno parcial de R$ 30,00 em uma cobrança de R$ 100,00, a cobran
 | `422`  | `amount_too_large`          | O valor é maior que o saldo estornável (`param`: `amount`)        |
 | `422`  | `amount_too_small`          | O estorno parcial é menor que 100 centavos (`param`: `amount`)    |
 | `422`  | `refund_not_supported`      | A adquirente da cobrança não suporta este estorno                 |
+| `422`  | `boleto_refund_not_supported` | A cobrança é de boleto, que não pode ser estornado pela API     |
 | `502`  | `refund_failed`             | A adquirente não aceitou o estorno. A cobrança continua paga      |
 
 ```json Resposta (HTTP 422)

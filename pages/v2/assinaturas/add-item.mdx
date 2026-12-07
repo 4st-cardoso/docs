@@ -1,0 +1,51 @@
+---
+title: "Adicionar item à assinatura"
+openapi: "POST /v2/subscriptions/{id}/items"
+---
+
+Adiciona um item a uma assinatura existente. Ele entra na **próxima fatura**, sem cobrança proporcional.
+
+| Campo            | Tipo    | Req.           | Descrição |
+|------------------|---------|----------------|-----------|
+| `code`           | string  | Sim            | Código do item (máx. 255). Não pode repetir o de outro item da assinatura, nem de um item já cancelado |
+| `description`    | string  | Sim            | Descrição (máx. 255) |
+| `quantity`       | integer | Sim            | Quantidade (mín. `1`) |
+| `amount`         | integer | Sim            | Valor unitário em centavos, de `1` a `1000000` |
+| `interval`       | string  | Não            | Ciclo próprio do item: `day`, `week`, `month` ou `year`. Sem ele, o item segue o ciclo da assinatura |
+| `interval_count` | integer | Com `interval` | Unidades do ciclo do item (mín. `1`). O total não pode passar de 365 dias |
+| `cycles`         | integer | Não            | Quantas vezes o item é cobrado. Sem ele, o item é cobrado enquanto a assinatura durar |
+
+```json Taxa trimestral numa assinatura mensal
+{
+  "code": "suporte-premium",
+  "description": "Suporte premium",
+  "quantity": 1,
+  "amount": 15000,
+  "interval": "month",
+  "interval_count": 3
+}
+```
+
+<Info>
+  O ciclo do item precisa ser igual ao da assinatura ou um múltiplo dele, na mesma família (`day`/`week` ou `month`/`year`). Veja [Itens com ciclo próprio](/pages/v2/assinaturas/reference#itens-com-ciclo-próprio).
+</Info>
+
+<Note>
+  Uma fatura já criada não muda. A resposta traz a assinatura atualizada e chega o webhook [`subscription.updated`](/pages/v2/webhooks/events/subscription).
+</Note>
+
+## Erros específicos
+
+| Status | `code`                             | Quando acontece |
+|--------|------------------------------------|-----------------|
+| `404`  | `resource_missing`                 | A assinatura não existe ou é de outra conta |
+| `422`  | `validation_error`                 | Campo inválido (veja `param`) |
+| `422`  | `subscription_item_already_exists` | Já existe um item com esse `code` na assinatura (`param`: `code`) |
+| `422`  | `interval_not_aligned`             | O ciclo do item não é igual nem múltiplo do ciclo da assinatura (`param`: `interval`) |
+| `422`  | `subscription_not_editable`        | A assinatura não está em andamento, em atraso ou suspensa |
+| `422`  | `subscription_not_migrated`        | A assinatura ainda não aceita esta operação pela API |
+| `422`  | `subscription_has_fixed_split`     | A assinatura tem split em valor fixo. Use split em `percentage` (`param`: `split`) |
+
+<Tip>
+  Envie o header `Idempotency-Key` para reenviar com segurança. Veja [Idempotência e limites](/pages/v2/start/idempotencia-e-limites).
+</Tip>
