@@ -8,5 +8,21 @@ openapi: "POST /v1/webhook-endpoints"
 </Note>
 
 <Warning>
+  A resposta traz a chave de assinatura do endpoint no campo `signing_secret` (`whsec_...`). Ela aparece **uma única vez**: guarde-a nesse momento. Veja [Verificar a assinatura](/pages/v2/webhooks/assinatura).
+</Warning>
+
+```json Resposta (HTTP 201)
+{
+  "mensagem": "Webhook criado com sucesso",
+  "erro": false,
+  "mensagenserro": [],
+  "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "codigoretorno": 201,
+  "data": [],
+  "signing_secret": "whsec_a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+}
+```
+
+<Warning>
   O campo `events` deve conter ao menos um evento válido. Consulte a [referência de eventos](/pages/webhook-endpoints/reference#eventos-disponíveis) para ver todos os valores aceitos.
 </Warning>

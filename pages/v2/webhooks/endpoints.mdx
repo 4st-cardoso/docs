@@ -14,16 +14,24 @@ Em **Configurações → Webhooks**, crie o endpoint e, na mesma tela:
 - **Tentativas.** Defina de 1 a 10. Com mais de uma, as entregas que falharem são reenviadas (veja [Entregas e reenvio](/pages/v2/webhooks/entregas)).
 - **Eventos.** Marque os que a sua integração trata.
 
-<Warning>
-  As entregas não têm assinatura (HMAC). A credencial configurada aqui é a forma de saber que a requisição veio da 4SeletPay. Para decisões críticas, consulte o recurso pela API antes de agir.
-</Warning>
+## Assinatura das entregas
+
+Cada endpoint tem uma chave de assinatura (`whsec_...`). Com ela, toda entrega traz o header `4SeletPay-Signature`, um HMAC-SHA256 do corpo. Verificar essa assinatura é a forma recomendada de confirmar que a requisição veio da 4SeletPay e que o corpo chegou sem alteração.
+
+- Endpoints novos, criados pelo dashboard ou pela API, já nascem com chave.
+- Endpoints criados antes da assinatura existir são entregues sem o header até você gerar a chave, na edição do webhook.
+- A chave inteira aparece uma única vez. Guarde-a ao gerar.
+
+<Card title="Verificar a assinatura" icon="signature" href="/pages/v2/webhooks/assinatura">
+  Formato do header, cálculo, troca de chave e exemplos em PHP, Node.js e Python.
+</Card>
 
 ## Pela API v1
 
 `POST /v1/webhook-endpoints` aceita `url` e `events`. A rota exige o login da v1 (`POST /v1/login` com e-mail e senha) e o header `account`; a chave de API não serve aqui.
 
 <Note>
-  Um endpoint criado pela API nasce **com 1 tentativa (sem reenvio) e sem autenticação**. Depois de criar, ajuste os dois no dashboard.
+  Um endpoint criado pela API nasce **com 1 tentativa (sem reenvio) e sem autenticação**. Depois de criar, ajuste os dois no dashboard. A resposta traz a chave de assinatura em `signing_secret`, uma única vez.
 </Note>
 
 <CardGroup cols={2}>
@@ -37,6 +45,7 @@ Em **Configurações → Webhooks**, crie o endpoint e, na mesma tela:
 
 ## Sua rota
 
+- [Verifique a assinatura](/pages/v2/webhooks/assinatura) antes de processar.
 - Responda `2xx` rápido e processe em seguida. Mais de 30 s sem resposta conta como falha.
 - Guarde o `id` (`hook_...`) de cada entrega e ignore repetidos: o reenvio usa o mesmo `id`.
 - A ordem das entregas não é garantida. Nunca volte um status por causa de um evento atrasado.

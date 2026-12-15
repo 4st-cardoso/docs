@@ -108,7 +108,7 @@ Cada webhook cadastrado possui uma URL de destino que você controla. Recomendam
 
 <Card title="Boas práticas de segurança" horizontal>
   - Use sempre **HTTPS** no endpoint
-  - Valide que a requisição vem realmente da 4Selet Pay (ex: verificar um secret fixo na URL ou no header)
+  - Valide que a requisição vem realmente da 4Selet Pay [verificando a assinatura](/pages/v2/webhooks/assinatura) do header `4SeletPay-Signature`
   - Registre cada evento recebido e processe cada um **uma única vez** (idempotência)
   - Responda `200 OK` apenas após concluir o processamento
   - Implemente **retentativas** no seu sistema para eventos que falharem no processamento

@@ -154,6 +154,7 @@
                 "pages": [
                   "pages/v2/webhooks/reference",
                   "pages/v2/webhooks/endpoints",
+                  "pages/v2/webhooks/assinatura",
                   "pages/v2/webhooks/entregas"
                 ]
               },
@@ -335,7 +336,8 @@
               {
                 "group": "Visão geral",
                 "pages": [
-                  "pages/webhooks/reference"
+                  "pages/webhooks/reference",
+                  "pages/v2/webhooks/assinatura"
                 ]
               },
               {

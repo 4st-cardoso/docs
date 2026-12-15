@@ -9,6 +9,18 @@ Este changelog é atualizado continuamente com melhorias, novas funcionalidades 
 
 ## Atualizações Recentes
 
+<Update label="15 de Dez, 2026">
+## Webhooks: assinatura HMAC das entregas
+
+As entregas de webhook agora podem ser assinadas. Cada endpoint tem a sua chave (`whsec_...`), e toda entrega traz o header `4SeletPay-Signature: t=<timestamp>,v1=<assinatura>`, um HMAC-SHA256 de `{t}.{corpo}`. Vale para os formatos v1 e v2.
+
+- **Endpoints novos**, criados pelo dashboard ou por `POST /v1/webhook-endpoints`, já nascem com chave. A resposta de `POST /v1/webhook-endpoints` ganhou o campo `signing_secret`, com a chave inteira, uma única vez.
+- **Endpoints que já existiam** continuam sendo entregues sem o header até você gerar a chave, em **Configurações → Webhooks**, na edição do webhook.
+- **Troca de chave** pelo dashboard: a chave antiga expira agora, em 24 horas ou em 7 dias. Enquanto as duas valem, a entrega traz dois `v1`.
+
+A verificação é recomendada, não obrigatória: quem não verifica continua recebendo as entregas como antes. Veja [Verificar a assinatura](/pages/v2/webhooks/assinatura).
+</Update>
+
 <Update label="30 de Nov, 2026">
 ## API v2: falha de pagamento, motivo do cancelamento e emissão antecipada do boleto
 

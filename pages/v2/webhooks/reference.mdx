@@ -119,6 +119,7 @@ O mesmo endpoint pode receber os dois formatos. Use o campo `webhook_version` pa
 
 ## Boas práticas
 
+- [Verifique a assinatura](/pages/v2/webhooks/assinatura) do header `4SeletPay-Signature` antes de processar.
 - Responda com HTTP `2xx` assim que receber a notificação. Respostas fora da faixa `2xx` são reenviadas, até o limite de tentativas do endpoint.
 - Processe a notificação de forma assíncrona na sua aplicação, depois de responder.
 - Guarde o `id` da entrega e ignore repetições.

@@ -54,7 +54,8 @@ A v2 não tem rotas para estas operações. Use a v1, que exige `POST /v1/login`
 
 1. Crie uma rota HTTPS pública no seu servidor (ex.: `POST /webhooks/4seletpay`). Ela deve responder `2xx` rápido e processar em seguida.
 2. Cadastre o endpoint **pelo dashboard** e, na mesma tela:
-   - configure uma **autenticação** (header customizado com um segredo seu, Bearer ou Basic). A 4SeletPay envia esse header em toda entrega; sua rota rejeita o que não o tiver. As entregas não têm assinatura HMAC, então esse header é a forma de saber que a requisição veio da 4SeletPay.
+   - configure uma **autenticação** (header customizado com um segredo seu, Bearer ou Basic). A 4SeletPay envia esse header em toda entrega; sua rota rejeita o que não o tiver.
+   - guarde a **chave de assinatura** (`whsec_...`), que aparece uma única vez, e verifique o header `4SeletPay-Signature` em cada entrega (ver Webhooks, Autenticidade).
    - defina o **número de tentativas** (até 10). Um endpoint criado por `POST /v1/webhook-endpoints` nasce com **1 tentativa, sem reenvio**, e sem autenticação.
 3. Assine os eventos do seu caso (lista em Webhooks).
 
@@ -221,7 +222,7 @@ Eventos da assinatura, na ordem em que acontecem:
 - **Deduplicação:** o `id` (`hook_...`) identifica uma entrega para um endpoint e é o mesmo em todos os reenvios dela. Cada endpoint recebe um `id` próprio para o mesmo evento. Guarde os `id` processados e ignore repetidos.
 - **Reenvio:** qualquer resposta fora de `2xx` (ou mais de 30 s sem resposta) é reenviada, até o número de tentativas configurado no endpoint, com intervalos de 1 min, 5 min, 30 min, 2 h e 12 h. Recurso que você não conhece: responda `2xx` e registre, senão a 4SeletPay continua tentando.
 - **Ordem não é garantida.** Nunca volte um status (ex.: de pago para pendente) por causa de um evento atrasado.
-- **Autenticidade:** as entregas não são assinadas. Configure um header de autenticação no endpoint (ver Guia, passo 1) e confira em cada requisição. Para decisões críticas, consulte o recurso pela API antes de agir.
+- **Assinatura (recomendada):** cada endpoint tem uma chave própria `whsec_` + 64 hex. Toda entrega traz `4SeletPay-Signature: t=<unix>,v1=<hex>`. Calcule HMAC-SHA256, em hex minúsculo, de `"{t}.{corpo cru}"` usando o segredo inteiro (com o prefixo `whsec_`, sem decodificar) como chave, e compare em tempo constante com cada `v1`: aceite se **qualquer** um bater (durante a troca de chave vêm dois `v1`, o da chave nova primeiro). Use o corpo exatamente como chegou, sem reserializar o JSON. Recuse `t` a mais de 5 minutos do seu relógio. Cada tentativa e cada reenvio trazem `t` e assinatura novos; o `id` do corpo continua o mesmo. Endpoints novos já nascem com chave; os criados antes da assinatura existir são entregues sem o header até a chave ser gerada no dashboard (Configurações → Webhooks → editar). A chave aparece inteira uma única vez (no dashboard ao gerar, ou em `signing_secret` na resposta de `POST /v1/webhook-endpoints`); troca de chave só pelo dashboard (a antiga expira agora, em 24 h ou em 7 dias). A autenticação configurada no endpoint continua sendo enviada junto. Detalhes e exemplos em PHP, Node.js e Python: [Verificar a assinatura](https://docs.4seletpay.com.br/pages/v2/webhooks/assinatura).
 
 Onde está o identificador em cada evento:
 
@@ -249,6 +250,7 @@ Eventos da v2: `order.paid`, `order.failed`, `order.canceled` (só quando você 
 - [ ] Juros de parcelamento somados ao `amount`, se você os cobra.
 - [ ] `customer.document` e `items[].code` em assinaturas.
 - [ ] Endpoint de webhook com autenticação e mais de 1 tentativa, configurados no dashboard.
+- [ ] Assinatura `4SeletPay-Signature` verificada com o corpo cru, aceitando qualquer `v1` que bata.
 - [ ] Webhook idempotente pelo `id`, sem regressão de status, respondendo `2xx` rápido.
 - [ ] Datas convertidas com o fuso certo (o `expires_at` do PIX é horário de Brasília sem fuso).
 - [ ] Dados do cartão nunca registrados em log nem guardados.
@@ -336,9 +338,10 @@ Eventos da v2: `order.paid`, `order.failed`, `order.canceled` (só quando você 
 - [Eventos de cobrança](https://docs.4seletpay.com.br/pages/v2/webhooks/events/charge): `charge.*`. `data` = payload próprio de cobrança (`code`, `status` — `partially_refunded` e `refund_processing` iguais aos da API, embora o evento continue `charge.partial_refunded` —, `amount`, `amount_refunded`, `payment_method`, `order`, `customer`, `card`, `transaction`). Sem cartão vinculado, `card` vem `null`. `charge.expired` e `charge.canceled` também saem em v2 quando a cobrança é de pedido v2 ou de fatura de assinatura v2; nos recursos da v1 continuam em v1.
 - [Eventos de assinatura](https://docs.4seletpay.com.br/pages/v2/webhooks/events/subscription): `subscription.canceled`, `delayed`, `regularized`, `suspended`, `completed`. Não existe `subscription.created`.
 - [Eventos de fatura](https://docs.4seletpay.com.br/pages/v2/webhooks/events/invoice): `invoice.created` (só renovações), `invoice.paid`, `invoice.failed`.
-- [Configurar endpoints](https://docs.4seletpay.com.br/pages/v2/webhooks/endpoints): dashboard (autenticação, tentativas, eventos) ou API v1; o que a sua rota deve fazer.
+- [Configurar endpoints](https://docs.4seletpay.com.br/pages/v2/webhooks/endpoints): dashboard (autenticação, tentativas, eventos, chave de assinatura) ou API v1; o que a sua rota deve fazer.
+- [Verificar a assinatura](https://docs.4seletpay.com.br/pages/v2/webhooks/assinatura): header `4SeletPay-Signature`, HMAC-SHA256 de `"{t}.{corpo}"`, vários `v1` durante a troca de chave, tolerância de `t`, exemplos em PHP, Node.js e Python.
 - [Entregas e reenvio](https://docs.4seletpay.com.br/pages/v2/webhooks/entregas): intervalos de reenvio, `GET /v1/webhook-events` e `POST /v1/webhook-events/{code}/resend`.
-- [Cadastrar endpoint (v1)](https://docs.4seletpay.com.br/pages/webhook-endpoints/create): `POST /v1/webhook-endpoints` com `url` e `events`. Prefira o dashboard para configurar autenticação e tentativas.
+- [Cadastrar endpoint (v1)](https://docs.4seletpay.com.br/pages/webhook-endpoints/create): `POST /v1/webhook-endpoints` com `url` e `events`; a resposta traz `signing_secret` (`whsec_...`) uma única vez. Prefira o dashboard para configurar autenticação e tentativas.
 - [Gerenciar endpoints (v1)](https://docs.4seletpay.com.br/pages/webhook-endpoints/reference): listar, alterar (`PUT`) e remover (`DELETE`).
 
 ## Análise de fraude

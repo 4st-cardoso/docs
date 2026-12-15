@@ -1,0 +1,269 @@
+---
+title: "Verificar a assinatura"
+description: "Confirme que a entrega veio da 4SeletPay e que o corpo não foi alterado, com HMAC-SHA256."
+icon: "signature"
+---
+
+Cada entrega de um webhook com chave de assinatura traz o header `4SeletPay-Signature`. Com ele, a sua rota confirma que a requisição veio da 4SeletPay e que o corpo chegou sem alteração.
+
+A verificação é **recomendada**, não obrigatória. Quem não verifica continua recebendo as entregas como sempre.
+
+---
+
+## O header
+
+```http
+4SeletPay-Signature: t=1765843200,v1=5d41402abc4b2a76b9719d911017c592ae0f1d3c8b7e6a5f4d3c2b1a09f8e7d6
+```
+
+| Parte | O que é |
+|-------|---------|
+| `t`   | Momento do envio, em Unix timestamp (segundos) |
+| `v1`  | HMAC-SHA256 em hexadecimal minúsculo. Pode vir mais de uma vez |
+
+Cada `v1` é a assinatura feita com uma chave ativa do webhook, a mais nova primeiro. Fora de uma troca de chave, vem um só. Durante a troca, vêm dois:
+
+```http
+4SeletPay-Signature: t=1765843200,v1=<assinatura com a chave nova>,v1=<assinatura com a chave antiga>
+```
+
+**Aceite a entrega se qualquer um dos `v1` bater.** Assim, a troca de chave não derruba a sua integração.
+
+---
+
+## Como a assinatura é calculada
+
+1. Monte o texto `{t}.{corpo}`: o valor de `t`, um ponto e o **corpo cru** da requisição, exatamente como chegou.
+2. Calcule o HMAC-SHA256 desse texto, usando como chave o **segredo inteiro**, com o prefixo `whsec_`.
+3. Compare o resultado, em hexadecimal minúsculo, com cada `v1`, em tempo constante.
+
+<Warning>
+  - Use o corpo cru, antes de qualquer parse. O JSON pode trazer barras escapadas (`\/`) e acentos como `ç`: se você decodificar e serializar de novo, o texto muda e a assinatura não bate.
+  - Use o segredo como texto, do jeito que ele aparece: `whsec_` seguido de 64 caracteres hexadecimais. Não remova o prefixo nem decodifique o hexadecimal.
+</Warning>
+
+---
+
+## Boas práticas
+
+- **Compare em tempo constante**, com `hash_equals` (PHP), `crypto.timingSafeEqual` (Node.js) ou `hmac.compare_digest` (Python). Uma comparação comum (`==`) pode vazar a assinatura pelo tempo de resposta.
+- **Recuse `t` antigo.** Rejeite a entrega quando `t` estiver a mais de 5 minutos do seu relógio. Isso impede que alguém reenvie uma requisição capturada. A tolerância é sua: a 4SeletPay não impõe nenhuma.
+- **Deduplique pelo `id`.** Cada tentativa, inclusive o reenvio, chega com `t` e assinatura novos, mas o `id` do corpo (`hook_...`) é o mesmo. Use o `id` para ignorar repetidos.
+- **Depois de configurar a chave, recuse entregas sem o header.**
+- Uma resposta fora de `2xx` conta como falha, e a entrega volta a ser tentada até o limite do endpoint. Veja [Entregas e reenvio](/pages/v2/webhooks/entregas).
+
+---
+
+## Exemplos
+
+Os exemplos leem o segredo da variável de ambiente `WEBHOOK_SIGNING_SECRET` e recusam `t` com mais de 5 minutos de diferença.
+
+<CodeGroup>
+
+```php PHP
+<?php
+
+function verificarAssinatura(string $header, string $corpo, string $segredo, int $tolerancia = 300): bool
+{
+    $t = null;
+    $assinaturas = [];
+
+    foreach (explode(',', $header) as $parte) {
+        [$chave, $valor] = array_pad(explode('=', trim($parte), 2), 2, '');
+
+        if ($chave === 't') {
+            $t = $valor;
+        } elseif ($chave === 'v1') {
+            $assinaturas[] = $valor;
+        }
+    }
+
+    if ($t === null || !ctype_digit($t) || abs(time() - (int) $t) > $tolerancia) {
+        return false;
+    }
+
+    $esperada = hash_hmac('sha256', $t . '.' . $corpo, $segredo);
+
+    foreach ($assinaturas as $assinatura) {
+        if (hash_equals($esperada, $assinatura)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+$corpo = file_get_contents('php://input');
+$header = $_SERVER['HTTP_4SELETPAY_SIGNATURE'] ?? '';
+
+if (!verificarAssinatura($header, $corpo, getenv('WEBHOOK_SIGNING_SECRET'))) {
+    http_response_code(400);
+    exit;
+}
+
+$evento = json_decode($corpo, true);
+http_response_code(200);
+```
+
+```javascript Node.js
+const crypto = require('crypto');
+const express = require('express');
+
+function verificarAssinatura(header, corpo, segredo, tolerancia = 300) {
+  let t = null;
+  const assinaturas = [];
+
+  for (const parte of (header || '').split(',')) {
+    const i = parte.indexOf('=');
+    if (i === -1) continue;
+
+    const chave = parte.slice(0, i).trim();
+    const valor = parte.slice(i + 1).trim();
+
+    if (chave === 't') t = valor;
+    else if (chave === 'v1') assinaturas.push(valor);
+  }
+
+  if (!t || !/^\d+$/.test(t) || Math.abs(Math.floor(Date.now() / 1000) - Number(t)) > tolerancia) {
+    return false;
+  }
+
+  const esperada = Buffer.from(
+    crypto.createHmac('sha256', segredo).update(`${t}.`).update(corpo).digest('hex')
+  );
+
+  return assinaturas.some((assinatura) => {
+    const recebida = Buffer.from(assinatura);
+    return recebida.length === esperada.length && crypto.timingSafeEqual(recebida, esperada);
+  });
+}
+
+const app = express();
+
+app.post('/webhooks/4seletpay', express.raw({ type: 'application/json' }), (req, res) => {
+  const header = req.get('4SeletPay-Signature');
+
+  if (!verificarAssinatura(header, req.body, process.env.WEBHOOK_SIGNING_SECRET)) {
+    return res.sendStatus(400);
+  }
+
+  const evento = JSON.parse(req.body);
+  res.sendStatus(200);
+});
+```
+
+```python Python
+import hashlib
+import hmac
+import os
+import time
+
+from flask import Flask, abort, request
+
+
+def verificar_assinatura(header, corpo, segredo, tolerancia=300):
+    t = None
+    assinaturas = []
+
+    for parte in (header or "").split(","):
+        chave, _, valor = parte.strip().partition("=")
+        if chave == "t":
+            t = valor
+        elif chave == "v1":
+            assinaturas.append(valor)
+
+    if not t or not t.isdigit() or abs(int(time.time()) - int(t)) > tolerancia:
+        return False
+
+    esperada = hmac.new(segredo.encode(), f"{t}.".encode() + corpo, hashlib.sha256).hexdigest()
+
+    return any(hmac.compare_digest(esperada.encode(), assinatura.encode()) for assinatura in assinaturas)
+
+
+app = Flask(__name__)
+
+
+@app.post("/webhooks/4seletpay")
+def receber():
+    corpo = request.get_data()
+
+    if not verificar_assinatura(request.headers.get("4SeletPay-Signature"), corpo, os.environ["WEBHOOK_SIGNING_SECRET"]):
+        abort(400)
+
+    evento = request.get_json()
+    return "", 200
+```
+
+</CodeGroup>
+
+<Tip>
+  No Express, use `express.raw` nessa rota, e não `express.json`: a verificação precisa do corpo cru. No Laravel, use `$request->getContent()` e `$request->header('4SeletPay-Signature')`.
+</Tip>
+
+---
+
+## A chave de assinatura
+
+Cada endpoint de webhook tem a sua própria chave. Ela não é a chave de API da conta.
+
+### Onde ver e gerar
+
+No dashboard, em **Configurações → Webhooks**, edite o webhook e vá ao bloco da chave de assinatura. A tela exige a permissão **Configurações de webhooks** na equipe.
+
+<Warning>
+  A chave inteira aparece **uma única vez**, logo depois de ser gerada. Depois, a tela mostra só o final, como `whsec_••••1234`. Guarde a chave num cofre de segredos. Se você perdê-la, gere uma nova.
+</Warning>
+
+### Webhooks novos e antigos
+
+- **Webhook novo**, criado pelo dashboard ou pela API: já nasce com chave, e toda entrega vem assinada.
+- **Webhook criado antes da assinatura existir**: continua sendo entregue sem o header até você clicar em **Gerar chave**.
+- Depois de gerada a chave, a assinatura não pode ser desligada.
+
+### Pela API
+
+[`POST /v1/webhook-endpoints`](/pages/webhook-endpoints/create) devolve a chave inteira no campo `signing_secret`, também uma única vez. Os demais campos da resposta não mudaram.
+
+```json Resposta (HTTP 201)
+{
+  "mensagem": "Webhook criado com sucesso",
+  "erro": false,
+  "mensagenserro": [],
+  "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "codigoretorno": 201,
+  "data": [],
+  "signing_secret": "whsec_a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+}
+```
+
+A API não tem rota para gerar ou trocar a chave. Isso é feito só no dashboard.
+
+### Trocar a chave
+
+Em **Gerar nova chave**, escolha quando a chave atual expira:
+
+| Opção | Efeito |
+|-------|--------|
+| **Agora** | A chave atual para de valer na hora. As entregas passam a levar só a assinatura da chave nova |
+| **Em 24 horas** (padrão) | As duas chaves valem por 24 horas, e cada entrega leva duas assinaturas `v1` |
+| **Em 7 dias** | As duas chaves valem por 7 dias, e cada entrega leva duas assinaturas `v1` |
+
+Um webhook tem no máximo duas chaves ativas. Se você gerar outra chave enquanto uma troca ainda está em andamento, a chave mais antiga para de valer na hora.
+
+<Steps>
+  <Step title="Gere a nova chave">
+    Escolha 24 horas ou 7 dias, para ter tempo de atualizar a sua aplicação.
+  </Step>
+  <Step title="Atualize o segredo na sua aplicação">
+    Como a verificação aceita qualquer `v1` que bata, a entrega continua válida durante a troca.
+  </Step>
+  <Step title="Pronto">
+    Quando a chave antiga expira, as entregas passam a levar só a assinatura da nova.
+  </Step>
+</Steps>
+
+---
+
+## Assinatura e autenticação
+
+A assinatura não substitui a [autenticação do endpoint](/pages/v2/webhooks/endpoints) (header customizado, Bearer, Basic ou Digest). Se você configurou uma, a 4SeletPay continua enviando as duas em toda entrega.

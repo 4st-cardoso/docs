@@ -3008,7 +3008,7 @@ paths:
                 codigoretorno: 200
                 id: "00000000-0000-0000-0000-000000000000"
                 data:
-                  - id: 1
+                  - id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
                     url: "https://meusite.com.br/webhook"
                     events:
                       - "order.paid"
@@ -3029,7 +3029,8 @@ paths:
       description: >
         Cria um novo endpoint de webhook para a conta informada no header `account`.
         O endpoint receberá notificações POST para os eventos selecionados.
-        Requer autenticação Bearer.
+        Requer autenticação Bearer. A resposta traz `signing_secret`, a chave de assinatura das entregas
+        (`whsec_...`), uma única vez.
       operationId: createWebhookEndpoint
       security:
         - bearerAuth: []
@@ -3053,14 +3054,24 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SuccessResponse'
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      signing_secret:
+                        type: string
+                        description: >
+                          Chave de assinatura do endpoint: `whsec_` seguido de 64 caracteres hexadecimais. Aparece só
+                          nesta resposta. Use-a inteira, com o prefixo, para verificar o header `4SeletPay-Signature`.
+                        example: whsec_a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
               example:
                 mensagem: "Webhook criado com sucesso"
                 erro: false
                 mensagenserro: []
                 codigoretorno: 201
-                id: "42"
+                id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
                 data: []
+                signing_secret: "whsec_a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -3083,10 +3094,11 @@ paths:
         - name: id
           in: path
           required: true
-          description: ID do webhook a ser atualizado
+          description: ID do webhook a ser atualizado (UUID)
           schema:
-            type: integer
-            example: 42
+            type: string
+            format: uuid
+            example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
       requestBody:
         required: true
         content:
@@ -3143,10 +3155,11 @@ paths:
         - name: id
           in: path
           required: true
-          description: ID do webhook a ser removido
+          description: ID do webhook a ser removido (UUID)
           schema:
-            type: integer
-            example: 42
+            type: string
+            format: uuid
+            example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
       responses:
         '200':
           description: Webhook deletado com sucesso
@@ -11896,8 +11909,9 @@ components:
       type: object
       properties:
         id:
-          type: integer
-          example: 42
+          type: string
+          format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
         url:
           type: string
           format: uri
