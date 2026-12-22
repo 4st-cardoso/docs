@@ -2460,7 +2460,7 @@ paths:
         '400':
           description: >
             Os dados não conferem na verificação cadastral. `mensagenserro` traz um objeto com um motivo
-            por campo (`legal`, `full_name`, `mother_name`, `birth_date`, `company_name`, `zipcode`,
+            por campo (`legal`, `full_name`, `mother_name`, `birth_date`, `trading_name`, `zipcode`,
             `main_partner`, `document`). Também retorna `400` para `Idempotency-Key` com mais de 128 caracteres.
           content:
             application/json:
@@ -7183,14 +7183,14 @@ components:
               type: string
               minLength: 3
               maxLength: 150
-              description: Razão social (pessoa jurídica)
-              example: "Empresa Exemplo Ltda"
+              description: Nome fantasia (pessoa jurídica)
+              example: "Exemplo"
             trading_name:
               type: string
               minLength: 3
               maxLength: 150
-              description: Nome fantasia (pessoa jurídica)
-              example: "Exemplo"
+              description: Razão social, como consta no CNPJ (pessoa jurídica)
+              example: "Empresa Exemplo Ltda"
             annual_revenue:
               type: integer
               minimum: 0

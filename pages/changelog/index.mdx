@@ -9,6 +9,25 @@ Este changelog é atualizado continuamente com melhorias, novas funcionalidades 
 
 ## Atualizações Recentes
 
+<Update label="22 de Dez, 2026">
+## Recebedores: razão social e nome fantasia
+
+No cadastro de recebedor pessoa jurídica (`POST /v1/recipients`), o significado de dois campos de `register_information` mudou:
+
+| Campo | Antes | Agora |
+|-------|-------|-------|
+| `company_name` | Razão social | Nome fantasia |
+| `trading_name` | Nome fantasia | Razão social, como consta no CNPJ |
+
+<Warning>
+  **Ação necessária.** Se você envia a razão social em `company_name`, passe a enviá-la em `trading_name`. A verificação cadastral compara `trading_name` com a razão social do CNPJ e recusa o cadastro se não conferir.
+</Warning>
+
+Na recusa, o motivo em `mensagenserro` passa a vir na chave `trading_name`, no lugar de `company_name`. Acentos, maiúsculas e espaços extras não são considerados na comparação.
+
+Veja [Criar recebedor](/pages/recebedores/create).
+</Update>
+
 <Update label="15 de Dez, 2026">
 ## Webhooks: assinatura HMAC das entregas
 

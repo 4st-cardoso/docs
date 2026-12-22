@@ -45,10 +45,70 @@ Cadastra um recebedor pessoa física (`individual`) ou jurídica (`corporation`)
 
 | Campo            | Tipo    | Req. | Descrição                                   |
 |------------------|---------|------|---------------------------------------------|
-| `company_name`   | string  | Sim  | Razão social (3 a 150)                      |
-| `trading_name`   | string  | Sim  | Nome fantasia (3 a 150)                     |
+| `company_name`   | string  | Sim  | Nome fantasia (3 a 150)                     |
+| `trading_name`   | string  | Sim  | Razão social, como consta no CNPJ (3 a 150) |
 | `annual_revenue` | integer | Sim  | Faturamento anual em centavos (mín. `0`)    |
 | `main_partner`   | object  | Sim  | Sócio-administrador (veja abaixo)           |
+
+<Warning>
+  **Os nomes dos campos enganam.** Em inglês, *trading name* costuma ser o nome fantasia, mas aqui é o contrário: `trading_name` é a **razão social** e `company_name` é o **nome fantasia**. A 4SeletPay segue a mesma convenção da Pagar.me.
+</Warning>
+
+### Razão social e nome fantasia
+
+Pegue os dois nomes do cartão CNPJ (Comprovante de Inscrição e de Situação Cadastral) da empresa. Por exemplo, para uma empresa fictícia:
+
+| No cartão CNPJ | Valor | Campo |
+|----------------|-------|-------|
+| Nome empresarial | Silva & Moraes Comércio de Alimentos Ltda | `trading_name` |
+| Título do estabelecimento (nome de fantasia) | Padaria Trigo Bom | `company_name` |
+
+A verificação cadastral compara `trading_name` com a razão social do CNPJ. Acentos, maiúsculas e espaços extras não contam. Palavras e pontuação contam: copie a razão social como está no cartão (`Ltda` e `Ltda.`, por exemplo, são diferentes). O `company_name` não é comparado.
+
+<CodeGroup>
+
+```json Certo
+{
+  "register_information": {
+    "type": "corporation",
+    "trading_name": "Silva & Moraes Comércio de Alimentos Ltda",
+    "company_name": "Padaria Trigo Bom"
+  }
+}
+```
+
+```json Errado (campos invertidos)
+{
+  "register_information": {
+    "type": "corporation",
+    "trading_name": "Padaria Trigo Bom",
+    "company_name": "Silva & Moraes Comércio de Alimentos Ltda"
+  }
+}
+```
+
+</CodeGroup>
+
+Os trechos mostram só os dois nomes. A requisição completa está no exemplo **Pessoa jurídica sem conta bancária**, mais abaixo.
+
+Com os campos invertidos, a razão social não confere, e o cadastro é recusado:
+
+```json Resposta do exemplo errado (HTTP 400)
+{
+  "mensagem": "Recebedor não aprovado na verificação KYC.",
+  "erro": true,
+  "mensagenserro": {
+    "trading_name": "A razão social do recebedor não corresponde à razão social no perfil KYC."
+  },
+  "id": "00000000-0000-0000-0000-000000000000",
+  "codigoretorno": 400,
+  "data": []
+}
+```
+
+<Tip>
+  **Empresa sem nome fantasia?** O `company_name` é obrigatório. Envie a razão social nos dois campos, `trading_name` e `company_name`.
+</Tip>
 
 ### Sócio-administrador (`main_partner`)
 
@@ -133,8 +193,8 @@ O objeto `default_bank_account` é opcional. Você pode enviá-lo depois em [Cad
     "document": "11222333000181",
     "email": "financeiro@example.com",
     "phone": "5511987654321",
-    "company_name": "Empresa Exemplo Ltda",
-    "trading_name": "Exemplo",
+    "trading_name": "Silva & Moraes Comércio de Alimentos Ltda",
+    "company_name": "Padaria Trigo Bom",
     "annual_revenue": 120000000,
     "main_partner": {
       "document": "12345678909",
@@ -169,7 +229,7 @@ Se algum dado não confere, a resposta é `400` e `mensagenserro` traz um objeto
 | `full_name`    | O nome não confere                                           |
 | `mother_name`  | O nome da mãe não confere                                    |
 | `birth_date`   | A data de nascimento não confere                             |
-| `company_name` | A razão social não confere                                   |
+| `trading_name` | A razão social não confere                                   |
 | `zipcode`      | O CEP não confere                                            |
 | `main_partner` | O recebedor não tem sócio-administrador                      |
 | `document`     | O CPF do sócio não pertence a um sócio da empresa            |
